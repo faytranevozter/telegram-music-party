@@ -108,21 +108,18 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                 title={state.nowPlaying?.title ?? (state.playerOnline ? 'Nothing playing yet' : 'Player offline')}
                 description={state.nowPlaying?.artist || (state.playerOnline ? 'Songs play through the host’s extension.' : 'You can still add songs to the queue.')}
                 requesterLabel={state.nowPlaying?.requesterLabel}
-                controls={<><PlayerBar
+                controls={<PlayerBar
                         paused={playerState ? playerState.state !== 'playing' : state.playerOnline ? null : true}
                         muted={playerState?.muted ?? false}
                         volume={playerState?.volume}
                         disabled={busy || !state.playerOnline}
                         disabledControls={playbackActions.filter((action) => !state.capabilities.controls.includes(action))}
+                        lyrics={state.playbackClock ? { open: showLyrics, panelId: lyricsId, onToggle: () => setShowLyrics((open) => !open) } : undefined}
                         onControl={(action) => void act(async () => {
                             await api.control(token, action);
                             return `${controlLabels[action]} sent to player.`;
                         })}
-                />
-                    {state.playbackClock && <button type="button" className="btn btn-ghost btn-sm mt-2 text-neutral-content" aria-expanded={showLyrics} aria-controls={showLyrics ? lyricsId : undefined} onClick={() => setShowLyrics(!showLyrics)}>
-                        {showLyrics ? 'Hide lyrics' : 'Show lyrics'}
-                    </button>}
-                </>}
+                />}
             />
             {state.playbackClock && showLyrics && <LyricsPanel key={lyricsTrackId ?? 'waiting'} id={lyricsId} api={api} token={token}
                 trackId={lyricsTrackId} clock={lyricsClock} live={live} playerOnline={state.playerOnline}
