@@ -31,14 +31,18 @@ const DIALOG_TEXT =
 const CONFIRM_LABEL = /^(continue|yes|ok|okay|resume)$|continue watching/i;
 const REJECT_LABEL = /cancel|dismiss|close|\bno\b/i;
 
-export function getVideoId(): string | null {
+function watchUrlVideoId(): string | null {
     try {
-        const fromLocation = new URL(window.location.href).searchParams.get(
-            "v",
-        );
-        if (fromLocation) return fromLocation;
+        return new URL(window.location.href).searchParams.get("v");
     } catch {
-        // ignore
+        return null;
+    }
+}
+
+export function getVideoId(preferPlayer = false): string | null {
+    if (!preferPlayer) {
+        const fromLocation = watchUrlVideoId();
+        if (fromLocation) return fromLocation;
     }
     // The mini-player can keep playing on Home without a watch URL or title link.
     try {
@@ -50,8 +54,8 @@ export function getVideoId(): string | null {
     } catch { /* The player API can be unavailable while it initializes. */ }
     const href = document.querySelector("#movie_player a.ytp-title-link")?.getAttribute("href");
     try {
-        return href ? new URL(href, window.location.origin).searchParams.get("v") : null;
-    } catch { return null; }
+        return (href ? new URL(href, window.location.origin).searchParams.get("v") : null) ?? watchUrlVideoId();
+    } catch { return watchUrlVideoId(); }
 }
 
 export function getPlaybackState(): {

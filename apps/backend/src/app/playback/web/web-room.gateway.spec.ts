@@ -13,6 +13,7 @@ describe('WebRoomGateway request refusals', () => {
             { snapshot: async () => ({}) } as never,
             {
                 watchRoomChanges: () => () => undefined,
+                watchPlaybackClocks: () => () => undefined,
                 watchQueueRefusals: (listener: typeof refuse) => { refuse = listener; return () => undefined; },
             } as never,
         );

@@ -3,7 +3,7 @@ import { PrismaService } from 'src/platform/prisma.service';
 import { PlaybackGateway } from '../playback.gateway';
 import { isRequesterDisplay } from '../core/requester-display';
 
-const select = { maxQueueSize: true, minimumVotes: true, playNextCommand: true, dailyPlayNextLimit: true, allowVideoSearch: true, guestRequestLimit: true, guestRequestPeriodMinutes: true, requesterDisplay: true } as const;
+const select = { maxQueueSize: true, minimumVotes: true, playNextCommand: true, dailyPlayNextLimit: true, allowVideoSearch: true, guestRequestLimit: true, guestRequestPeriodMinutes: true, requesterDisplay: true, syncedLyrics: true } as const;
 export type RoomSettings = Pick<import('@prisma/client').Feature, keyof typeof select>;
 
 @Injectable()
@@ -22,7 +22,7 @@ export class WebRoomSettingsService {
             if (!Object.hasOwn(select, key)) throw new BadRequestException();
             if (key === 'requesterDisplay') {
                 if (!isRequesterDisplay(field)) throw new BadRequestException();
-            } else if (key === 'playNextCommand' || key === 'allowVideoSearch') {
+            } else if (key === 'playNextCommand' || key === 'allowVideoSearch' || key === 'syncedLyrics') {
                 if (typeof field !== 'boolean') throw new BadRequestException();
             } else {
                 const min = key === 'dailyPlayNextLimit' || key === 'guestRequestLimit' ? 0 : 1;
@@ -32,6 +32,7 @@ export class WebRoomSettingsService {
         }
         await this.get(roomId);
         const settings = await this.prisma.feature.update({ where: { roomId }, data: value as Partial<RoomSettings>, select });
+        if (Object.hasOwn(value, 'syncedLyrics')) this.gateway.setRoomLyrics(roomId, settings.syncedLyrics);
         this.gateway.roomChanged(roomId);
         return settings;
     }

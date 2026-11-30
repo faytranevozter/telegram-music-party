@@ -65,6 +65,8 @@ export class WebRoomStateService {
                 controlAccess(room, action, actor),
             ),
         );
+        const playNextRemaining = room.Feature?.playNextCommand && !owner
+            ? await this.quota.remaining(room, actor.userRef) : null;
         return {
             name: room.name,
             role: owner ? 'owner' : 'guest',
@@ -80,15 +82,13 @@ export class WebRoomStateService {
             nowPlaying: playerOnline
                 ? this.nowPlaying(roomId, room.Feature?.requesterDisplay)
                 : null,
+            ...(room.Feature?.syncedLyrics ? { playbackClock: this.player.playbackClock(roomId) } : {}),
             capabilities: {
                 controls: controls.filter(
                     (_, index) => allowed[index] === 'ok',
                 ),
                 playNext: room.Feature?.playNextCommand === true,
-                playNextRemaining:
-                    room.Feature?.playNextCommand && !owner
-                        ? await this.quota.remaining(room, actor.userRef)
-                        : null,
+                playNextRemaining,
                 videoSearch: room.Feature?.allowVideoSearch === true,
             },
         };

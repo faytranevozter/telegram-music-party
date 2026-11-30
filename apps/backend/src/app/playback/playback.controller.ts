@@ -120,6 +120,11 @@ const CONFIG_FIELDS = {
         type: 'boolean',
         help: 'Allow #video in inline search',
     },
+    syncedLyrics: {
+        label: 'Synced Lyrics',
+        type: 'boolean',
+        help: 'Show synced lyrics in the web room',
+    },
     nextCommand: {
         label: 'Next Command',
         type: 'boolean',
@@ -204,6 +209,7 @@ const CONFIG_ICONS: Record<ConfigKey, string> = {
     guestRequestLimit: '👥',
     guestRequestPeriodMinutes: '⏱️',
     allowVideoSearch: '🎬',
+    syncedLyrics: '🎵',
     nextCommand: '⏩',
     nextOnlyAdmin: '🛡️',
     previousCommand: '⏪',
@@ -226,6 +232,7 @@ const CONFIG_BUTTON_LABELS: Record<ConfigKey, string> = {
     guestRequestLimit: 'Guest limit',
     guestRequestPeriodMinutes: 'Guest period',
     allowVideoSearch: 'Video',
+    syncedLyrics: 'Synced Lyrics',
     nextCommand: 'Next',
     nextOnlyAdmin: 'Next admin',
     previousCommand: 'Prev',
@@ -344,6 +351,7 @@ export class PlaybackTelegramController {
                 ? [
                       '',
                       htmlBold('Web Guests'),
+                      this.formatConfigLine(feature, 'syncedLyrics'),
                       this.formatConfigLine(feature, 'guestRequestLimit'),
                       this.formatConfigLine(
                           feature,
@@ -418,6 +426,7 @@ export class PlaybackTelegramController {
             [toggle('refreshCommand')],
             [toggle('refreshOnlyAdmin')],
             [toggle('allowVideoSearch')],
+            ...(ENV.WEB_ROOMS.enabled ? [[toggle('syncedLyrics')]] : []),
             [toggle('muteCommand')],
             [toggle('unmuteCommand')],
             [toggle('volumeCommand')],
@@ -1612,7 +1621,7 @@ export class PlaybackTelegramController {
 
         const key = rawKey as ConfigKey;
         const field = CONFIG_FIELDS[key];
-        if (!field) {
+        if (!field || (key === 'syncedLyrics' && !ENV.WEB_ROOMS.enabled)) {
             await ctx.answerCbQuery('Unknown setting');
             return;
         }
@@ -1620,6 +1629,7 @@ export class PlaybackTelegramController {
         if (action === 'toggle' && field.type === 'boolean') {
             const value = !(room.Feature[key] as boolean);
             await this.playbackService.setFeature(room.id, key, value);
+            if (key === 'syncedLyrics') this.gateway.setRoomLyrics(room.id, value);
             this.gateway.roomChanged?.(room.id);
             await ctx.answerCbQuery(`Set ${field.label} to ${value}`);
             await this.editConfigMessage(ctx, chatId, threadId);

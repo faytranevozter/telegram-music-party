@@ -1,0 +1,1 @@
+ALTER TABLE "Feature" ADD COLUMN "syncedLyrics" BOOLEAN NOT NULL DEFAULT false;

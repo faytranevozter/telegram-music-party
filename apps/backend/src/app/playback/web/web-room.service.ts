@@ -15,6 +15,7 @@ import { VoteService } from '../core/vote.service';
 import { PlaybackService } from '../playback.service';
 import { PlaybackGateway } from '../playback.gateway';
 import { controlAccess, type WebControl } from './web-room-state.service';
+import { WebRoomLyrics } from './web-room-lyrics';
 
 type AutoplayPreview =
     | { status: 'ok'; tracks: { videoId: string; title: string; artist: string; durationSeconds?: number }[] }
@@ -23,6 +24,7 @@ type AutoplayPreview =
 @Injectable()
 export class WebRoomService {
     private readonly autoplayReads = new Map<string, Promise<AutoplayPreview>>();
+    private readonly lyricsProvider = new WebRoomLyrics();
 
     constructor(
         @Inject('KEYV_CACHE') private readonly cache: Keyv,
@@ -32,6 +34,19 @@ export class WebRoomService {
         private readonly queue: QueueRequestService,
         private readonly votes: VoteService,
     ) {}
+
+    async lyrics(roomId: string) {
+        if (!(await this.playback.getRoomFeature(roomId))?.syncedLyrics) return { status: 'disabled' } as const;
+        const track = this.player.lyricsTrack(roomId);
+        if (!track?.title.trim() || !track.artist.trim() || !track.duration) return { status: 'waiting' } as const;
+        const result = await this.lyricsProvider.lookup(track);
+        if (!(await this.playback.getRoomFeature(roomId))?.syncedLyrics) return { status: 'disabled' } as const;
+        const current = this.player.lyricsTrack(roomId);
+        if (current?.trackId !== track.trackId || current.title !== track.title ||
+            current.artist !== track.artist || current.duration !== track.duration ||
+            (track.album && current.album !== track.album)) return { status: 'waiting' } as const;
+        return { ...result, videoId: track.videoId, trackId: track.trackId };
+    }
 
     private async room(id: string) {
         const room = await this.playback.getRoomWithFeatures(id);

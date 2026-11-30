@@ -32,6 +32,7 @@ export class WebRoomGateway
     private unwatch?: () => void;
     private unwatchInvites?: () => void;
     private unwatchRefusals?: () => void;
+    private unwatchClocks?: () => void;
 
     constructor(
         private readonly access: WebRoomAccessService,
@@ -63,6 +64,13 @@ export class WebRoomGateway
         };
         this.unwatch = this.player.watchRoomChanges(refreshRoom);
         this.unwatchInvites = this.access.watchInvites(refreshRoom);
+        this.unwatchClocks = this.player.watchPlaybackClocks((roomId, clock) => {
+            for (const [socket, observer] of this.observers) {
+                if (observer.roomId === roomId && socket.connected && !observer.running) {
+                    socket.emit('room:playback-clock', clock);
+                }
+            }
+        });
         this.unwatchRefusals = this.player.watchQueueRefusals((roomId, userRef, title) => {
             for (const [socket, observer] of this.observers) {
                 if (observer.roomId !== roomId) continue;
@@ -142,7 +150,8 @@ export class WebRoomGateway
             await this.access.authenticate(observer.token);
             if (!socket.connected) return;
             if (revision !== observer.revision) continue;
-            socket.emit('room:state', state);
+            // Refresh the clock after auth; a sample may have arrived during the DB reads.
+            socket.emit('room:state', state.playbackClock ? { ...state, playbackClock: this.player.playbackClock(room.id) } : state);
             return;
         }
     }
@@ -157,6 +166,7 @@ export class WebRoomGateway
         this.unwatch?.();
         this.unwatchInvites?.();
         this.unwatchRefusals?.();
+        this.unwatchClocks?.();
         for (const [socket] of this.observers) this.handleDisconnect(socket);
     }
 }

@@ -3,6 +3,7 @@ import { PlaybackService } from './playback.service';
 import { TelegramNotifier } from './telegram-notifier';
 import type { AnalyticsService } from 'src/app/analytics/analytics.service';
 import type { Server } from 'socket.io';
+import { ENV } from 'src/config/env';
 
 describe('PlaybackGateway player queue', () => {
     const fetchSockets = jest.fn();
@@ -187,6 +188,7 @@ describe('PlaybackGateway room admission', () => {
     };
     let service: {
         getRoom: jest.Mock;
+        getRoomFeature: jest.Mock;
         getRoomDevices: jest.Mock;
         getRoomDevice: jest.Mock;
         addDevice: jest.Mock;
@@ -217,6 +219,7 @@ describe('PlaybackGateway room admission', () => {
         };
         service = {
             getRoom: jest.fn().mockResolvedValue(room),
+            getRoomFeature: jest.fn().mockResolvedValue({ syncedLyrics: false }),
             getRoomDevices: jest.fn().mockResolvedValue([]),
             getRoomDevice: jest.fn().mockResolvedValue(null),
             addDevice: jest.fn().mockResolvedValue(undefined),
@@ -300,6 +303,42 @@ describe('PlaybackGateway room admission', () => {
         await gateway.onPlayerState(player as never, { ...playing, mix: false });
         expect(gateway.currentPlayerState('room')?.mix).toBe(false);
         expect(changed).toHaveBeenCalledTimes(2);
+    });
+
+    it('publishes only admitted playback clocks and separates same-track replays', async () => {
+        const webRooms = ENV.WEB_ROOMS;
+        ENV.WEB_ROOMS = { enabled: true, origin: 'https://example.test', secret: Buffer.alloc(32) };
+        try {
+            const player = await admitPlayer();
+            const changed = jest.fn();
+            const published = jest.fn();
+            gateway.watchRoomChanges(changed);
+            gateway.watchPlaybackClocks(published);
+            const clock = { videoId: 'abcdefghijk', generation: 1, positionMs: 1000, durationMs: 90000, rate: 1, advancing: true };
+            gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
+            expect(published).not.toHaveBeenCalled();
+            gateway.setRoomLyrics('room', true);
+            expect(player.emit).toHaveBeenCalledWith('playback-clock-enabled', true);
+            gateway.onPlaybackClock({ ...player, id: 'other' } as never, { roomId: 'room', clock });
+            gateway.onPlaybackClock(player as never, { roomId: 'room', clock: { ...clock, positionMs: NaN } });
+            expect(published).not.toHaveBeenCalled();
+            gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
+            const first = gateway.playbackClock('room').sample?.trackId;
+            expect(first).toBeDefined();
+            gateway.onPlaybackClock(player as never, { roomId: 'room', clock: null });
+            expect(gateway.playbackClock('room')).toMatchObject({ track: { trackId: first }, sample: null });
+            gateway.onPlaybackClock(player as never, { roomId: 'room', clock: { ...clock, generation: 2 } });
+            expect(gateway.playbackClock('room').sample?.trackId).not.toBe(first);
+            gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
+            expect(published).toHaveBeenCalledTimes(3);
+            gateway.setRoomLyrics('room', false);
+            expect(player.emit).toHaveBeenCalledWith('playback-clock-enabled', false);
+            expect(gateway.playbackClock('room').sample).toBeNull();
+            expect(changed).not.toHaveBeenCalled();
+            expect(notifier.sendPlaybackNotification).not.toHaveBeenCalled();
+        } finally {
+            ENV.WEB_ROOMS = webRooms;
+        }
     });
 
     it('does not announce pause or resume for track changes or standby', async () => {

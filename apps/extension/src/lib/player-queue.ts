@@ -102,6 +102,25 @@ function isUnplayable(renderer: Record<string, unknown>) {
     return text(renderer.unplayableText).trim().length > 0;
 }
 
+export function readCurrentAlbum(videoId: string): string | undefined {
+    try {
+        const queue = getStore()?.getState()?.queue;
+        if (!queue?.items) return;
+        const item = record(queue.items[playerQueueIndex(queue.items, queue.selectedItemIndex)]);
+        const renderer = queueRenderer(item);
+        if (queueVideoId(item, renderer) !== videoId) return;
+        const runs = record(renderer.longBylineText).runs;
+        if (!Array.isArray(runs)) return;
+        const album = runs.map(record).find((run) => {
+            const browse = record(record(run.navigationEndpoint).browseEndpoint);
+            return typeof browse.browseId === "string" && browse.browseId.startsWith("MPRE");
+        });
+        return typeof album?.text === "string" ? album.text.trim().slice(0, 300) : undefined;
+    } catch {
+        // Album metadata is optional and the queue store can be unavailable.
+    }
+}
+
 export function queueInsertableContent(queueDatas: unknown[]) {
     const items: unknown[] = [];
     const refusedIds = new Set<string>();

@@ -365,6 +365,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (playerStateChannel.supported && socket.connected && getBridgeSession().joined) {
             socket.emit("player-state", { ...state, roomId: ROOM_ID });
         }
+    }, (clock) => {
+        if (socket.connected && getBridgeSession().joined) {
+            socket.emit("playback-clock", { roomId: ROOM_ID, clock });
+        }
     });
     const playerStateChannel = createPlayerStateChannel(playerState.sync);
     const legacyNotification = (notification: PlaybackNotification) =>
@@ -519,7 +523,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     createLeaveButton(socket, config);
 
     // handle incoming messages
-    socket.on("joined", async (data: Array<Queue & { title?: string }>, capabilities?: { playerState?: boolean }) => {
+    socket.on("joined", async (data: Array<Queue & { title?: string }>, capabilities?: { playerState?: boolean; playbackClock?: boolean }) => {
         for (const item of data) {
             // Queue rows reuse the durable request ID.
             rememberRequest(item.url, item.id);
@@ -534,6 +538,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }));
         setBridgeSession({ queues, joined: true, joinRejected: false });
         playerStateChannel.join(capabilities);
+        playerState.enableClock(capabilities?.playbackClock === true);
         const playback = getPlaybackState();
         const isColdStart = !hasSynced && playback.state === "standby";
         const head = data[0];
@@ -602,6 +607,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     socket.on("disconnect", () => {
         console.log("Disconnected from WebSocket server");
         setBridgeSession({ joined: false });
+        playerState.enableClock(false);
+    });
+
+    socket.on("playback-clock-enabled", (enabled: unknown) => {
+        if (typeof enabled === "boolean" && getBridgeSession().joined) playerState.enableClock(enabled);
     });
 
     socket.on("connect_error", () => {

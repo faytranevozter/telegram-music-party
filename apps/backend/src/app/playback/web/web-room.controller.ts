@@ -121,6 +121,16 @@ export class WebRoomController {
         return preview;
     }
 
+    @Get('room/lyrics')
+    @Header('Cache-Control', 'no-store')
+    async lyrics(@Headers('authorization') header: string | undefined) {
+        const { room, actor } = await this.authenticate(header);
+        await this.limits.require('lyrics', actor.userRef, 20);
+        const lyrics = await this.rooms.lyrics(room.id);
+        await this.authenticate(header);
+        return lyrics;
+    }
+
     @Get('room/setup')
     @Header('Cache-Control', 'no-store')
     async setup(@Headers('authorization') header: string | undefined) {

@@ -21,6 +21,7 @@ function NumberSetting({ label, value, onChange, min, max, disabled, help }: {
 export function RoomSettings({ api, token, onRevoked, onFlash }: { api: Pick<WebApi, 'settings' | 'updateSettings'>; token: string; onRevoked: () => void; onFlash: (message: FlashMessage) => void }) {
     const requesterDisplayId = useId();
     const [draft, setDraft] = useState<Draft>();
+    const savedLyrics = useRef<boolean | undefined>(undefined);
     const [attempt, setAttempt] = useState(0);
     const [failed, setFailed] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -28,7 +29,7 @@ export function RoomSettings({ api, token, onRevoked, onFlash }: { api: Pick<Web
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     useEffect(() => {
         const abort = new AbortController();
-        void api.settings(token, abort.signal).then((value) => { if (!abort.signal.aborted) { setDraft(draftOf(value)); setFailed(false); } }).catch((error: unknown) => {
+        void api.settings(token, abort.signal).then((value) => { if (!abort.signal.aborted) { savedLyrics.current = value.syncedLyrics; setDraft(draftOf(value)); setFailed(false); } }).catch((error: unknown) => {
             if (abort.signal.aborted) return;
             if (error instanceof ApiError && error.http === 401) onRevoked();
             else { setFailed(true); onFlash({ text: explain(error), tone: 'error' }); }
@@ -45,8 +46,9 @@ export function RoomSettings({ api, token, onRevoked, onFlash }: { api: Pick<Web
         }
         setBusy(true);
         try {
-            const value = await api.updateSettings(token, { ...draft, maxQueueSize: Number(draft.maxQueueSize), minimumVotes: Number(draft.minimumVotes), dailyPlayNextLimit: Number(draft.dailyPlayNextLimit), guestRequestLimit: Number(draft.guestRequestLimit), guestRequestPeriodMinutes: Number(draft.guestRequestPeriodMinutes) });
-            if (mounted.current) { setDraft(draftOf(value)); onFlash({ text: 'Room settings saved.', tone: 'success' }); }
+            const { syncedLyrics, ...fields } = draft;
+            const value = await api.updateSettings(token, { ...fields, ...(syncedLyrics !== savedLyrics.current ? { syncedLyrics } : {}), maxQueueSize: Number(draft.maxQueueSize), minimumVotes: Number(draft.minimumVotes), dailyPlayNextLimit: Number(draft.dailyPlayNextLimit), guestRequestLimit: Number(draft.guestRequestLimit), guestRequestPeriodMinutes: Number(draft.guestRequestPeriodMinutes) });
+            if (mounted.current) { savedLyrics.current = value.syncedLyrics; setDraft(draftOf(value)); onFlash({ text: 'Room settings saved.', tone: 'success' }); }
         } catch (error) {
             if (mounted.current) {
                 if (error instanceof ApiError && error.http === 401) onRevoked();
@@ -66,6 +68,7 @@ export function RoomSettings({ api, token, onRevoked, onFlash }: { api: Pick<Web
                     <label className="flex items-center gap-3"><input className="toggle" type="checkbox" checked={draft.playNextCommand} onChange={(event) => setDraft({ ...draft, playNextCommand: event.target.checked })} /> Allow Play Next</label>
                     <NumberSetting label="Daily Play Next limit" min={0} max={2147483647} disabled={!draft.playNextCommand} value={draft.dailyPlayNextLimit} onChange={(dailyPlayNextLimit) => setDraft({ ...draft, dailyPlayNextLimit })} help="Per guest; 0 means unlimited." />
                     <label className="flex items-center gap-3"><input className="toggle" type="checkbox" checked={draft.allowVideoSearch} onChange={(event) => setDraft({ ...draft, allowVideoSearch: event.target.checked })} /> Allow video search</label>
+                    {draft.syncedLyrics !== undefined && <label className="flex items-center gap-3"><input className="toggle" type="checkbox" checked={draft.syncedLyrics} onChange={(event) => setDraft({ ...draft, syncedLyrics: event.target.checked })} /> Synced lyrics in the web room</label>}
                     <NumberSetting label="Tracks per guest" min={0} max={100} value={draft.guestRequestLimit} onChange={(guestRequestLimit) => setDraft({ ...draft, guestRequestLimit })} help="Queue and Play Next combined. 0 means unlimited." />
                     <NumberSetting label="Limit period (minutes)" min={1} max={1440} value={draft.guestRequestPeriodMinutes} onChange={(guestRequestPeriodMinutes) => setDraft({ ...draft, guestRequestPeriodMinutes })} />
                     <fieldset className="fieldset py-0">

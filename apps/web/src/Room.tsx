@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { ApiError, explain, type Control, type Selection, type WebApi } from './api';
 import { OwnerSetup } from './OwnerSetup';
 import { RoomSettings } from './RoomSettings';
@@ -12,6 +12,7 @@ import { RoomFlash, RoomHeader, type FlashMessage } from './RoomChrome';
 import { queueSelection, type SelectionSearch } from './queue-selection';
 import { QueueActions } from './QueueActions';
 import { AutoplayPreview } from './AutoplayPreview';
+import { LyricsPanel } from './LyricsPanel';
 
 const playbackActions = Object.keys(controlLabels) as Control[];
 const desktopQuery = '(min-width: 48rem)';
@@ -23,7 +24,9 @@ function watchDesktop(onChange: () => void) {
 const isDesktop = () => window.matchMedia?.(desktopQuery).matches ?? false;
 
 export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: string; onLeave: () => void; onRevoked: () => void}) {
-    const { state, live, error, refresh, refusedRequest, dismissRefusedRequest } = useRoom(api, token, onRevoked);
+    const { state, live, clock, error, refresh, refusedRequest, dismissRefusedRequest } = useRoom(api, token, onRevoked);
+    const [showLyrics, setShowLyrics] = useState(false);
+    const lyricsId = useId();
     const [query, setQuery] = useState('');
     const [type, setType] = useState<'song' | 'video'>('song');
     const [results, setResults] = useState<Selection[] | null>(null);
@@ -82,6 +85,8 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
         }, 'Could not add this track. Try again.');
     }
     const playerState = state?.playerOnline ? state.playerState : null;
+    const lyricsClock = state?.playerOnline && clock?.track && clock.track.videoId === state.nowPlaying?.videoId ? clock : undefined;
+    const lyricsTrackId = lyricsClock?.track?.trackId;
     const playbackStatus = playerState?.adPlaying ? 'Ad playing'
         : playerState?.state === 'paused' ? 'Paused'
         : playerState?.state === 'playing' ? 'Now playing'
@@ -103,7 +108,7 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                 title={state.nowPlaying?.title ?? (state.playerOnline ? 'Nothing playing yet' : 'Player offline')}
                 description={state.nowPlaying?.artist || (state.playerOnline ? 'Songs play through the host’s extension.' : 'You can still add songs to the queue.')}
                 requesterLabel={state.nowPlaying?.requesterLabel}
-                controls={<PlayerBar
+                controls={<><PlayerBar
                         paused={playerState ? playerState.state !== 'playing' : state.playerOnline ? null : true}
                         muted={playerState?.muted ?? false}
                         volume={playerState?.volume}
@@ -113,8 +118,15 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                             await api.control(token, action);
                             return `${controlLabels[action]} sent to player.`;
                         })}
-                />}
+                />
+                    {state.playbackClock && <button type="button" className="btn btn-ghost btn-sm mt-2 text-neutral-content" aria-expanded={showLyrics} aria-controls={showLyrics ? lyricsId : undefined} onClick={() => setShowLyrics(!showLyrics)}>
+                        {showLyrics ? 'Hide lyrics' : 'Show lyrics'}
+                    </button>}
+                </>}
             />
+            {state.playbackClock && showLyrics && <LyricsPanel key={lyricsTrackId ?? 'waiting'} id={lyricsId} api={api} token={token}
+                trackId={lyricsTrackId} clock={lyricsClock} live={live} playerOnline={state.playerOnline}
+                hasTrack={Boolean(state.nowPlaying)} adPlaying={playerState?.adPlaying === true} onRevoked={onRevoked} />}
             {inMix && <div className="alert alert-warning alert-soft" role="status">
                 <svg aria-hidden="true" className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3h.01" /></svg>
                 <div>

@@ -85,6 +85,24 @@ it('saves the selected room-wide requester display mode', async () => {
     await act(async () => root.unmount());
 });
 
+it('saves the room lyrics toggle without overwriting it on later unrelated saves', async () => {
+    const enabled = { ...settings, syncedLyrics: true };
+    const api = { settings: vi.fn().mockResolvedValue({ ...settings, syncedLyrics: false }), updateSettings: vi.fn().mockResolvedValue(enabled) };
+    const container = document.createElement('div'); document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => { root.render(<RoomSettings api={api} token="token" onRevoked={vi.fn()} onFlash={vi.fn()} />); });
+    const toggle = [...container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
+        .find((input) => input.labels?.[0]?.textContent?.includes('Synced lyrics'))!;
+    const submit = () => act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+    expect(toggle.checked).toBe(false);
+    await act(async () => { toggle.click(); });
+    await submit();
+    expect(api.updateSettings).toHaveBeenNthCalledWith(1, 'token', enabled);
+    await submit();
+    expect(api.updateSettings).toHaveBeenNthCalledWith(2, 'token', settings);
+    await act(async () => root.unmount());
+});
+
 it('offers retry after loading fails and restores the form', async () => {
     const api = { settings: vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(settings), updateSettings: vi.fn() };
     const flash = vi.fn();

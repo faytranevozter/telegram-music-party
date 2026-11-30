@@ -334,6 +334,42 @@ suite('shared web room HTTP and observer contract', () => {
         expect(await baseline).toMatchObject({ playerState: { state: 'playing', volume: 25, muted: false } });
         expect(telegramNotifications).not.toHaveBeenCalled();
 
+        expect(await (await route('room/lyrics', undefined, token)).json()).toEqual({ status: 'disabled' });
+        {
+            const enabled = event(player, 'playback-clock-enabled');
+            const enabledState = event(observer, 'room:state', (state: { playbackClock?: unknown }) => !!state.playbackClock);
+            await playback.setFeature(roomId, 'syncedLyrics', true);
+            app.get(PlaybackGateway).setRoomLyrics(roomId, true);
+            app.get(PlaybackGateway).roomChanged(roomId);
+            expect(await enabled).toBe(true);
+            await enabledState;
+            const originalFetch = globalThis.fetch;
+            const provider = jest.spyOn(globalThis, 'fetch');
+            const lyrics = '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="3s">Test line</p></div></body></tt>';
+            provider.mockImplementation((input, init) => String(input).startsWith('https://api.betterlyrics.org/')
+                ? Promise.resolve(Response.json({ ttml: lyrics }))
+                : originalFetch(input, init));
+            try {
+                const update = event<{ sample: { trackId: string } }>(observer, 'room:playback-clock');
+                player.emit('playback-clock', { roomId, clock: { videoId: song.videoId, generation: 1, positionMs: 1100, durationMs: 60000, rate: 1, advancing: true } });
+                const { sample } = await update;
+                const response = await route('room/lyrics', undefined, token);
+                expect(response.status).toBe(200);
+                expect(await response.json()).toMatchObject({ status: 'ok', videoId: song.videoId, trackId: sample.trackId, lines: [{ startMs: 1000, endMs: 3000, text: 'Test line' }] });
+                expect((await route('room/lyrics')).status).toBe(401);
+                const disabled = event(player, 'playback-clock-enabled');
+                const disabledState = event(observer, 'room:state', (state: { playbackClock?: unknown }) => !state.playbackClock);
+                await playback.setFeature(roomId, 'syncedLyrics', false);
+                app.get(PlaybackGateway).setRoomLyrics(roomId, false);
+                app.get(PlaybackGateway).roomChanged(roomId);
+                expect(await disabled).toBe(false);
+                await disabledState;
+                expect(await (await route('room/lyrics', undefined, token)).json()).toEqual({ status: 'disabled' });
+            } finally {
+                provider.mockRestore();
+            }
+        }
+
         const paused = event<State>(observer, 'room:state', (state) => state.playerState?.state === 'paused');
         player.emit('player-state', { ...stateReport, state: 'paused', volume: 70 });
         expect(await paused).toMatchObject({ playerState: { state: 'paused', volume: 70, muted: false } });
@@ -388,6 +424,10 @@ suite('shared web room HTTP and observer contract', () => {
             const joined = await route('rooms/join', { shareCode, nickname: 'Guest' });
             expect(joined.status).toBe(201);
             const { token: guest } = (await joined.json()) as { token: string };
+            expect((await route('room/settings', { syncedLyrics: true }, guest)).status).toBe(403);
+            expect(await (await route('room/settings', undefined, owner)).json()).toMatchObject({ syncedLyrics: false });
+            expect(await (await route('room/settings', { syncedLyrics: true }, owner)).json()).toMatchObject({ syncedLyrics: true });
+            expect(await (await route('room', undefined, guest)).json()).toHaveProperty('playbackClock');
             const ownerControls = await capabilities(owner);
             const guestControls = await capabilities(guest);
             for (const [action] of actions) {

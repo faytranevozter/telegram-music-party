@@ -2,8 +2,20 @@ export type Control = 'play' | 'pause' | 'next' | 'previous' | 'radio' | 'refres
 export type Track = { title: string; videoId: string; requesterLabel?: string };
 export type RequesterDisplay = 'hidden' | 'anonymous' | 'name';
 export type AutoplayPreviewResult = { status: 'ok'; tracks: (Track & { artist: string; durationSeconds?: number })[] } | { status: 'offline' | 'unavailable' | 'timeout' };
+export type PlaybackClock = {
+    revision: number;
+    sentAt: number;
+    track: { videoId: string; trackId: string } | null;
+    sample: { videoId: string; trackId: string; positionMs: number; durationMs: number; rate: number; advancing: boolean; sampledAt: number } | null;
+};
+export type LyricLine = { startMs: number; endMs?: number; text: string };
+export type LyricsResult =
+    | { status: 'ok'; videoId: string; trackId: string; source: string; lines: LyricLine[] }
+    | { status: 'not-found' | 'unavailable'; videoId: string; trackId: string }
+    | { status: 'waiting' | 'disabled' };
 export type RoomState = {
     name: string; role: 'owner' | 'guest'; queue: Track[]; playerOnline: boolean;
+    playbackClock?: PlaybackClock;
     voteProgress?: { count: number; required: number; hasVoted: boolean };
     nowPlaying: (Track & { artist: string }) | null;
     playerState?: { state: 'playing' | 'paused' | 'standby'; volume: number | null; muted: boolean | null; mix?: boolean; adPlaying?: boolean } | null;
@@ -12,7 +24,7 @@ export type RoomState = {
 export type Selection = Track & {selectionId: string; artistName: string | null; channelName: string | null; thumbnailUrl: string | null; durationSeconds: number | null};
 type Admission = { token: string; expiresAt: number; room: {name: string} };
 export type Setup = { roomId: string; shareCode: string | null };
-export type RoomSettings = { maxQueueSize: number; minimumVotes: number; playNextCommand: boolean; dailyPlayNextLimit: number; allowVideoSearch: boolean; guestRequestLimit: number; guestRequestPeriodMinutes: number; requesterDisplay?: RequesterDisplay };
+export type RoomSettings = { maxQueueSize: number; minimumVotes: number; playNextCommand: boolean; dailyPlayNextLimit: number; allowVideoSearch: boolean; guestRequestLimit: number; guestRequestPeriodMinutes: number; requesterDisplay?: RequesterDisplay; syncedLyrics?: boolean };
 
 export class ApiError extends Error {
     constructor(readonly http: number, readonly status?: string, readonly retryAt?: number) { super(`Room request failed (${http})`); }
@@ -41,6 +53,7 @@ export function createWebApi(origin: string, transport: typeof fetch = fetch) {
         create: (name: string, nickname: string) => request<Admission & Setup>('rooms', undefined, { name, nickname }),
         state: (token: string, signal?: AbortSignal) => request<RoomState>('room', token, undefined, signal),
         autoplay: (token: string, signal?: AbortSignal) => request<AutoplayPreviewResult>('room/autoplay', token, undefined, signal),
+        lyrics: (token: string, signal?: AbortSignal) => request<LyricsResult>('room/lyrics', token, undefined, signal),
         search: (token: string, query: string, type: 'song' | 'video', signal?: AbortSignal) => request<Selection[]>('room/search', token, { query, type }, signal),
         queue: (token: string, selectionId: string, position: 'end' | 'next') => request('room/requests', token, { selectionId, position }),
         vote: (token: string) => request<{status: 'passed' | 'counted'; count?: number; required?: number}>('room/votes/next', token, {}),

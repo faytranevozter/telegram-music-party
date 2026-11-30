@@ -68,6 +68,35 @@ describe("watchPlayerState", () => {
         expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ adPlaying: false }));
     });
 
+    it("samples the actual media clock on seek, buffering, ads and replay", async () => {
+        const video = mountVideo();
+        history.replaceState(null, "", "/watch?v=lmnopqrstuv");
+        const player = video.closest("#movie_player")!;
+        Object.assign(player, { getVideoData: () => ({ video_id: "abcdefghijk" }) });
+        Object.defineProperties(video, { duration: { value: 120 }, readyState: { value: 4 } });
+        const reportClock = vi.fn();
+        const watcher = watchPlayerState(vi.fn(), reportClock);
+        watchers.push(watcher);
+        watcher.enableClock(true);
+        expect(reportClock).toHaveBeenLastCalledWith(expect.objectContaining({ videoId: "abcdefghijk", generation: 1, advancing: true }));
+        emit(video, "waiting");
+        expect(reportClock).toHaveBeenLastCalledWith(expect.objectContaining({ advancing: false }));
+        emit(video, "playing");
+        video.currentTime = 45;
+        emit(video, "seeked");
+        expect(reportClock).toHaveBeenLastCalledWith(expect.objectContaining({ advancing: true, positionMs: 45000 }));
+        player.classList.add("ad-showing");
+        await Promise.resolve();
+        expect(reportClock).toHaveBeenLastCalledWith(null);
+        player.classList.remove("ad-showing");
+        await Promise.resolve();
+        expect(reportClock).toHaveBeenLastCalledWith(expect.objectContaining({ generation: 1 }));
+        emit(video, "ended");
+        video.currentTime = 0;
+        emit(video, "playing");
+        expect(reportClock).toHaveBeenLastCalledWith(expect.objectContaining({ generation: 2, positionMs: 0 }));
+    });
+
     it("detects a same-URL radio queue and clears it for autoplay with added requests", () => {
         vi.useFakeTimers();
         mountVideo();
