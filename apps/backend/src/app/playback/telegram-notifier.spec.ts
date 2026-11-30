@@ -34,6 +34,16 @@ describe('TelegramNotifier playback notifications', () => {
         },
         {
             notification: {
+                type: 'now-playing',
+                song: 'Song',
+                artist: 'Artist',
+                requesterLabel: 'Alex <3 & co',
+            },
+            message:
+                'Now playing: <i>"Song"</i> by Artist 🎧\nRequested by Alex &lt;3 &amp; co',
+        },
+        {
+            notification: {
                 type: 'paused',
                 song: 'Song',
                 artist: 'Artist',

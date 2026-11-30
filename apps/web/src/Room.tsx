@@ -102,6 +102,7 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                 status={`${playbackStatus}${muteStatus}`}
                 title={state.nowPlaying?.title ?? (state.playerOnline ? 'Nothing playing yet' : 'Player offline')}
                 description={state.nowPlaying?.artist || (state.playerOnline ? 'Songs play through the host’s extension.' : 'You can still add songs to the queue.')}
+                requesterLabel={state.nowPlaying?.requesterLabel}
                 controls={<PlayerBar
                         paused={playerState ? playerState.state !== 'playing' : state.playerOnline ? null : true}
                         muted={playerState?.muted ?? false}

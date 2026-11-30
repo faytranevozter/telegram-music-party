@@ -42,6 +42,16 @@ export class WebRoomStateService {
         private readonly quota: PlayNextQuotaService,
     ) {}
 
+    private nowPlaying(roomId: string, requesterDisplay: unknown) {
+        const track = this.player.currentTrack(roomId);
+        if (!track) return null;
+        const { requester, ...rest } = track;
+        const label =
+            requester &&
+            requesterLabel(requesterDisplay, requester.displayName);
+        return { ...rest, ...(label ? { requesterLabel: label } : {}) };
+    }
+
     async snapshot(roomId: string, actor: Actor) {
         const [room, queue, playerOnline] = await Promise.all([
             this.playback.getRoomWithFeatures(roomId),
@@ -67,7 +77,9 @@ export class WebRoomStateService {
                 ? this.player.currentPlayerState(roomId)
                 : null,
             voteProgress: voteProgress(room, actor.userRef),
-            nowPlaying: playerOnline ? this.player.currentTrack(roomId) : null,
+            nowPlaying: playerOnline
+                ? this.nowPlaying(roomId, room.Feature?.requesterDisplay)
+                : null,
             capabilities: {
                 controls: controls.filter(
                     (_, index) => allowed[index] === 'ok',

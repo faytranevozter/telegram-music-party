@@ -87,7 +87,7 @@ export function validateAutoplayResult(value: unknown): AutoplayResult {
 
 export type PlaybackNotification =
     | { type: 'queue-empty' }
-    | { type: 'now-playing'; song: string; artist: string }
+    | { type: 'now-playing'; song: string; artist: string; requesterLabel?: string }
     | { type: 'paused'; song: string; artist: string }
     | { type: 'resumed'; song: string; artist: string }
     | {

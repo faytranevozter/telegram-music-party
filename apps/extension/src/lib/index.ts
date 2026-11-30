@@ -760,6 +760,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         socket.emit("started", {
             roomId: ROOM_ID,
             videoId: videoId,
+            requestId: videoId ? requestIds.get(videoId) : undefined,
         });
 
         sendPlaybackNotification({

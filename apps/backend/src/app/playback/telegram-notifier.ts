@@ -37,6 +37,8 @@ export class TelegramNotifier {
                 break;
             case 'now-playing':
                 message = `Now playing: <i>"${escapeHtml(notification.song)}"</i> by ${escapeHtml(notification.artist)} 🎧`;
+                if (notification.requesterLabel)
+                    message += `\nRequested by ${escapeHtml(notification.requesterLabel)}`;
                 break;
             case 'paused':
                 message = `⏸️ <i>${escapeHtml(notification.song)}</i> - ${escapeHtml(notification.artist)} is now paused`;

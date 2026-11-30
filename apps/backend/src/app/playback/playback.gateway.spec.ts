@@ -634,6 +634,9 @@ describe('PlaybackGateway song starts', () => {
     const removeQueue = jest.fn();
     const removeQueueBefore = jest.fn();
     const removeRoomVotes = jest.fn();
+    const findQueueRequest = jest.fn();
+    const getRoomFeature = jest.fn();
+    const sendPlaybackNotification = jest.fn();
     let gateway: PlaybackGateway;
 
     beforeEach(() => {
@@ -642,6 +645,9 @@ describe('PlaybackGateway song starts', () => {
         removeQueue.mockResolvedValue(undefined);
         removeQueueBefore.mockResolvedValue(undefined);
         removeRoomVotes.mockResolvedValue(undefined);
+        findQueueRequest.mockResolvedValue(null);
+        getRoomFeature.mockResolvedValue({ requesterDisplay: 'name' });
+        sendPlaybackNotification.mockResolvedValue(undefined);
         gateway = new PlaybackGateway(
             {
                 getRoom,
@@ -649,10 +655,68 @@ describe('PlaybackGateway song starts', () => {
                 removeQueue,
                 removeQueueBefore,
                 removeRoomVotes,
+                findQueueRequest,
+                getRoomFeature,
             } as unknown as PlaybackService,
             {} as AnalyticsService,
-            {} as TelegramNotifier,
+            { sendPlaybackNotification } as unknown as TelegramNotifier,
         );
+    });
+
+    const nowPlaying = (song = 'Song') => ({
+        roomId: 'room-id',
+        type: 'now-playing' as const,
+        song,
+        artist: 'Artist',
+    });
+
+    it('labels the Telegram now-playing message with the stored requester', async () => {
+        getRoom.mockResolvedValue({ id: 'room-id', chatId: 'chat', threadId: null });
+        findQueueRequest.mockResolvedValue({ requesterDisplayName: 'Alex' });
+        // The extension sends both events back to back; the notification must
+        // wait for the start to capture the requester.
+        const started = gateway.onStartedNewSong(
+            { roomId: 'room-id', videoId: 'song', requestId: 'request-1' },
+            player(),
+        );
+        await gateway.onPlaybackNotification(player(), nowPlaying());
+        await started;
+
+        expect(findQueueRequest).toHaveBeenCalledWith('room-id', 'song', 'request-1');
+        expect(sendPlaybackNotification).toHaveBeenCalledWith('chat', null, {
+            type: 'now-playing',
+            song: 'Song',
+            artist: 'Artist',
+            requesterLabel: 'Alex',
+        });
+    });
+
+    it('follows the room requester display mode and ignores client labels', async () => {
+        getRoom.mockResolvedValue({ id: 'room-id', chatId: 'chat', threadId: null });
+        getRoomFeature.mockResolvedValue({ requesterDisplay: 'hidden' });
+        findQueueRequest.mockResolvedValue({ requesterDisplayName: 'Alex' });
+        await gateway.onStartedNewSong({ roomId: 'room-id', videoId: 'song' }, player());
+        await gateway.onPlaybackNotification(player(), { ...nowPlaying(), requesterLabel: 'Spoofed' });
+
+        expect(sendPlaybackNotification).toHaveBeenCalledWith('chat', null, {
+            type: 'now-playing',
+            song: 'Song',
+            artist: 'Artist',
+        });
+    });
+
+    it('forgets the requester when an unrequested track starts', async () => {
+        getRoom.mockResolvedValue({ id: 'room-id', chatId: 'chat', threadId: null });
+        findQueueRequest.mockResolvedValueOnce({ requesterDisplayName: 'Alex' });
+        await gateway.onStartedNewSong({ roomId: 'room-id', videoId: 'first' }, player());
+        await gateway.onStartedNewSong({ roomId: 'room-id', videoId: 'autoplay' }, player());
+        await gateway.onPlaybackNotification(player(), nowPlaying('Autoplay'));
+
+        expect(sendPlaybackNotification).toHaveBeenCalledWith('chat', null, {
+            type: 'now-playing',
+            song: 'Autoplay',
+            artist: 'Artist',
+        });
     });
 
     it('clears the started track and the one it replaced', async () => {

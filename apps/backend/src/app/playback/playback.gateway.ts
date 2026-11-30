@@ -23,6 +23,7 @@ import {
 import { validatePlaybackReport } from 'src/types/analytics.type';
 import { AnalyticsService } from 'src/app/analytics/analytics.service';
 import { from, map } from 'rxjs';
+import { requesterLabel } from './core/requester-display';
 
 type PlayerSession = { roomId: string; fingerprint: string };
 
@@ -180,15 +181,36 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         this.roomChanged(roomId);
     }
 
+    /**
+     * Requester of the track each room's player last started, captured before
+     * its queue row is deleted. Absent for tracks that were never requested
+     * (autoplay, radio). In memory only: lost on restart.
+     */
+    private readonly nowPlayingRequesters = new Map<
+        string,
+        { videoId: string; requesterDisplayName: string | null }
+    >();
+    /** The `started` handling in flight per room, so `now-playing` can wait for its requester. */
+    private readonly pendingStarts = new Map<string, Promise<void>>();
+
+    private clearTrack(roomId: string) {
+        this.webTracks.delete(roomId);
+        this.trackEpochs.delete(roomId);
+        this.nowPlayingRequesters.delete(roomId);
+    }
+
     currentTrack(roomId: string) {
         const track = this.webTracks.get(roomId);
-        return track
-            ? {
-                  videoId: track.videoId,
-                  title: track.title,
-                  artist: track.artist,
-              }
-            : null;
+        if (!track) return null;
+        const requester = this.nowPlayingRequesters.get(roomId);
+        return {
+            videoId: track.videoId,
+            title: track.title,
+            artist: track.artist,
+            ...(requester?.videoId === track.videoId
+                ? { requester: { displayName: requester.requesterDisplayName } }
+                : {}),
+        };
     }
 
     private readonly trackEpochs = new Map<string, object>();
@@ -270,8 +292,7 @@ export class PlaybackGateway implements OnGatewayDisconnect {
     leave(roomID: string) {
         console.log(`Emitting 'leave' event to ${roomID}`);
         this.wss.to(roomID).emit('leave');
-        this.webTracks.delete(roomID);
-        this.trackEpochs.delete(roomID);
+        this.clearTrack(roomID);
         this.roomChanged(roomID);
     }
 
@@ -392,8 +413,7 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         void socket.leave(data.roomId);
         this.setSession(socket, null);
         this.clearPlayerState(data.roomId, socket.id);
-        this.webTracks.delete(data.roomId);
-        this.trackEpochs.delete(data.roomId);
+        this.clearTrack(data.roomId);
         this.roomChanged(data.roomId);
     }
 
@@ -425,8 +445,7 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         if (stillConnected) return;
 
         await this.playbackService.removeDevice(roomId, fingerprint);
-        this.webTracks.delete(roomId);
-        this.trackEpochs.delete(roomId);
+        this.clearTrack(roomId);
         this.roomChanged(roomId);
         // Playback cannot be confirmed while disconnected. A reconnect with the
         // same playback ID reopens an interrupted session.
@@ -434,9 +453,19 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         console.log(`${device.name} disconnected from ${roomId}`);
     }
 
+    /**
+     * Requester of the track a `now-playing` notification is about. Waits for
+     * the matching `started` event, which the extension sends just before.
+     */
+    private async nowPlayingRequester(roomId: string) {
+        await this.pendingStarts.get(roomId);
+        return this.nowPlayingRequesters.get(roomId);
+    }
+
     @SubscribeMessage('started')
     async onStartedNewSong(
-        @MessageBody() data: { roomId: string; videoId: string },
+        @MessageBody()
+        data: { roomId: string; videoId: string; requestId?: unknown },
         @ConnectedSocket() socket: Socket,
     ) {
         if (
@@ -445,6 +474,22 @@ export class PlaybackGateway implements OnGatewayDisconnect {
             typeof data.videoId !== 'string'
         )
             return;
+        // Registered before the first await so a `now-playing` sent right
+        // after this event always finds it.
+        const roomId = data.roomId;
+        const run = (this.pendingStarts.get(roomId) ?? Promise.resolve())
+            .then(() => this.handleStarted(data, socket))
+            .catch((error) => console.error('started failed', error));
+        this.pendingStarts.set(roomId, run);
+        await run;
+        if (this.pendingStarts.get(roomId) === run)
+            this.pendingStarts.delete(roomId);
+    }
+
+    private async handleStarted(
+        data: { roomId: string; videoId: string; requestId?: unknown },
+        socket: Socket,
+    ) {
         const session = this.getSession(socket);
         if (
             session?.roomId !== data.roomId ||
@@ -472,6 +517,25 @@ export class PlaybackGateway implements OnGatewayDisconnect {
                 at: new Date(),
             });
 
+            const requestId =
+                typeof data.requestId === 'string' &&
+                /^[\w-]{1,128}$/.test(data.requestId)
+                    ? data.requestId
+                    : undefined;
+            const request = await this.playbackService.findQueueRequest(
+                data.roomId,
+                data.videoId,
+                requestId,
+            );
+            if (request) {
+                this.nowPlayingRequesters.set(data.roomId, {
+                    videoId: data.videoId,
+                    requesterDisplayName: request.requesterDisplayName,
+                });
+            } else {
+                this.nowPlayingRequesters.delete(data.roomId);
+            }
+
             await this.playbackService.removeQueue(data.roomId, data.videoId);
 
             // The queue also had to forget the track this one replaced: after a
@@ -484,6 +548,8 @@ export class PlaybackGateway implements OnGatewayDisconnect {
                     previous.at,
                 );
             }
+        } else {
+            this.nowPlayingRequesters.delete(data.roomId);
         }
 
         // clear votes
@@ -653,10 +719,32 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         // the message; the notification still has no other side effect.
         if (!room.chatId) return;
 
+        let notification: PlaybackNotification = data;
+        if (data.type === 'now-playing') {
+            // Never trust a label sent by the client; derive it from the room.
+            const rest = {
+                type: data.type,
+                song: data.song,
+                artist: data.artist,
+            };
+            notification = rest;
+            const requester = await this.nowPlayingRequester(data.roomId);
+            if (requester) {
+                const feature = await this.playbackService.getRoomFeature(
+                    data.roomId,
+                );
+                const label = requesterLabel(
+                    feature?.requesterDisplay,
+                    requester.requesterDisplayName,
+                );
+                if (label) notification = { ...rest, requesterLabel: label };
+            }
+        }
+
         await this.telegramNotifier.sendPlaybackNotification(
             room.chatId,
             room.threadId,
-            data,
+            notification,
         );
     }
 }

@@ -60,6 +60,26 @@ export class PlaybackService {
         });
     }
 
+    /** The queue row behind a started track: the exact request when known, else the oldest for that video. */
+    async findQueueRequest(
+        roomId: string,
+        videoId: string,
+        requestId?: string,
+    ) {
+        const exact = requestId
+            ? await this.prisma.queue.findFirst({
+                  where: { id: requestId, roomId, url: videoId },
+              })
+            : null;
+        return (
+            exact ??
+            this.prisma.queue.findFirst({
+                where: { roomId, url: videoId },
+                orderBy: { createdAt: 'asc' },
+            })
+        );
+    }
+
     async removeQueueRequest(roomId: string, videoId: string, requestId: string) {
         const { count } = await this.prisma.queue.deleteMany({
             where: { id: requestId, roomId, url: videoId },
@@ -170,6 +190,10 @@ export class PlaybackService {
                 id: roomId,
             },
         });
+    }
+
+    getRoomFeature(roomId: string) {
+        return this.prisma.feature.findUnique({ where: { roomId } });
     }
 
     getRoomWithFeatures(id: string) {

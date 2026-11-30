@@ -26,12 +26,13 @@ export function SongSearchForm({ query, searching = false, onChange, onSearch, c
     </form>;
 }
 
-export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', title, description, controls }: {
+export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', title, description, requesterLabel, controls }: {
     cover?: ReactNode;
     artworkSource?: string;
     status?: string;
     title: string;
     description?: string;
+    requesterLabel?: string;
     controls: ReactNode;
 }) {
     const [artwork, setArtwork] = useState<{ source: string; gradient: string }>();
@@ -52,6 +53,7 @@ export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', 
                 <p className="text-sm opacity-80">{status}</p>
                 <h2>{title}</h2>
                 {description && <p className="text-sm opacity-80">{description}</p>}
+                {requesterLabel && <p className="break-words text-sm opacity-80">Requested by {requesterLabel}</p>}
             </div>
         </div>
         <div className="px-4 pb-4 sm:px-5">{controls}</div>
