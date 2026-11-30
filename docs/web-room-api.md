@@ -64,7 +64,9 @@ successful update publishes fresh room snapshots so connected guests receive
 updated capabilities. Telegram room settings remain managed through `/config`.
 
 Web-room hosts can also set `guestRequestLimit` (0–100 tracks, default 0 for
-unlimited) and `guestRequestPeriodMinutes` (1–1440, default 10). The rolling
+unlimited) and `guestRequestPeriodMinutes` (1–1440, default 10). Telegram admins
+can set the same values in `/config`, and the limit also applies to web guests in
+Telegram-linked rooms (Telegram users are never limited). The rolling
 allowance is per authenticated invite session and applies to accepted Queue and
 Play Next requests combined. Hosts are exempt, fresh invite sessions start with
 a fresh allowance, and Play Next's separate daily limit still applies. An

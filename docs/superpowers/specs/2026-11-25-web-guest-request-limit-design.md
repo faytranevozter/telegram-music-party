@@ -1,6 +1,6 @@
 # Configurable web guest request limit
 
-Hosts of web-created rooms can set **Tracks per guest** and **Limit period (minutes)** in **Room info & settings**. For example, `3` and `10` allow three tracks per rolling ten minutes. A value of `0` for tracks disables this rule; existing and new rooms default to `0` with a saved period of ten minutes. Hosts are exempt. Telegram-linked rooms and Telegram commands are out of scope.
+Hosts of web-created rooms can set **Tracks per guest** and **Limit period (minutes)** in **Room info & settings**. For example, `3` and `10` allow three tracks per rolling ten minutes. A value of `0` for tracks disables this rule; existing and new rooms default to `0` with a saved period of ten minutes. Hosts are exempt. Telegram admins can also set both values in `/config` (shown when web rooms are enabled). The limit applies to web guests in Telegram-linked rooms too; Telegram users and Telegram commands are never limited.
 
 The quota is per room and authenticated invite session. Reloading with the same session keeps the allowance; rejoining with a newly issued invite session starts fresh. Do not add accounts, IP tracking, or fingerprinting.
 

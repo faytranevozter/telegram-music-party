@@ -158,3 +158,106 @@ it('publishes room changes when Telegram configuration changes', async () => {
     expect(playback.setFeature).toHaveBeenCalledWith('room', 'allowVideoSearch', true);
     expect(roomChanged).toHaveBeenCalledWith('room');
 });
+
+describe('guest request limit settings', () => {
+    const feature = {
+        maxQueueSize: 10,
+        minimumVotes: 2,
+        playNextCommand: true,
+        dailyPlayNextLimit: 0,
+        guestRequestLimit: 0,
+        guestRequestPeriodMinutes: 10,
+        allowVideoSearch: false,
+    };
+    const enableWeb = (enabled: boolean) =>
+        jest.replaceProperty(
+            ENV,
+            'WEB_ROOMS',
+            enabled
+                ? {
+                      enabled: true,
+                      origin: 'https://party.example',
+                      secret: Buffer.alloc(32),
+                  }
+                : { enabled: false },
+        );
+
+    async function openConfig() {
+        const { controller, playback } = buildController();
+        playback.getRoomByChatId.mockResolvedValue({
+            id: 'room',
+            shareCode: null,
+            Feature: feature,
+        });
+        const { ctx } = groupContext({ status: 'administrator' });
+        ctx.message = { text: '/config' };
+        await controller.getFeature(ctx);
+        const [text, extra] = ctx.reply.mock.calls[0];
+        return { text: text as string, keyboard: JSON.stringify(extra) };
+    }
+
+    it('shows the settings and buttons when web rooms are enabled', async () => {
+        enableWeb(true);
+        const { text, keyboard } = await openConfig();
+        expect(text).toContain('Guest Request Limit');
+        expect(text).toContain('unlimited');
+        expect(text).toContain('10 min');
+        expect(keyboard).toContain('config:number:guestRequestLimit');
+        expect(keyboard).toContain('config:number:guestRequestPeriodMinutes');
+    });
+
+    it('hides the settings when web rooms are disabled', async () => {
+        enableWeb(false);
+        const { text, keyboard } = await openConfig();
+        expect(text).not.toContain('Guest Request Limit');
+        expect(keyboard).not.toContain('guestRequest');
+    });
+
+    it.each([
+        ['guestRequestLimit', '100', true],
+        ['guestRequestLimit', '0', true],
+        ['guestRequestLimit', '101', false],
+        ['guestRequestPeriodMinutes', '1440', true],
+        ['guestRequestPeriodMinutes', '1441', false],
+        ['guestRequestPeriodMinutes', '0', false],
+    ])('validates %s = %s', async (key, value, allowed) => {
+        const roomChanged = jest.fn();
+        const { controller, playback } = buildController({
+            gateway: { roomChanged },
+        });
+        playback.setFeature = jest.fn().mockResolvedValue(undefined);
+        const { ctx } = groupContext({ status: 'administrator' });
+        ctx.match = ['', `set:${key}:${value}`];
+        ctx.callbackQuery = { message: { chat: { id: -100 } } };
+        ctx.editMessageText = jest.fn();
+        await controller.updateConfig(ctx);
+        if (allowed) {
+            expect(playback.setFeature).toHaveBeenCalledWith(
+                'room',
+                key,
+                Number(value),
+            );
+            expect(roomChanged).toHaveBeenCalledWith('room');
+        } else {
+            expect(playback.setFeature).not.toHaveBeenCalled();
+            expect(ctx.answerCbQuery).toHaveBeenCalledWith(
+                expect.stringContaining('Value must be'),
+            );
+        }
+    });
+
+    it('offers period presets within range', async () => {
+        const { controller } = buildController();
+        const { ctx } = groupContext({ status: 'administrator' });
+        ctx.match = ['', 'number:guestRequestPeriodMinutes'];
+        ctx.callbackQuery = { message: { chat: { id: -100 } } };
+        ctx.editMessageText = jest.fn();
+        await controller.updateConfig(ctx);
+        const keyboard = JSON.stringify(ctx.editMessageText.mock.calls[0]);
+        for (const value of [5, 10, 30, 60, 1440])
+            expect(keyboard).toContain(
+                `config:set:guestRequestPeriodMinutes:${value}`,
+            );
+        expect(keyboard).not.toContain(':guestRequestPeriodMinutes:0');
+    });
+});

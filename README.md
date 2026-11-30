@@ -159,7 +159,7 @@ see [setup and support](https://ytparty.my.id/support).
 | `/unmute` | Unmute |
 | `/info` | Show room info |
 | `/devices` | Show connected devices |
-| `/config` | View and edit room settings |
+| `/config` | View and edit room settings, including the web guest request limit (tracks per guest and period in minutes; shown when web rooms are enabled, 0 = unlimited) |
 
 ## Develop
 

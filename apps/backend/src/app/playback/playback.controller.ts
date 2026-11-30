@@ -99,6 +99,22 @@ const CONFIG_FIELDS = {
         min: 0,
         help: 'Per-user daily Play Next limit; 0 = unlimited',
     },
+    guestRequestLimit: {
+        label: 'Guest Request Limit',
+        type: 'number',
+        min: 0,
+        max: 100,
+        presets: [0, 1, 3, 5, 10, 25],
+        help: 'Tracks each web guest can request per period (0-100); 0 = unlimited. Web guests only; admins and Telegram users are exempt',
+    },
+    guestRequestPeriodMinutes: {
+        label: 'Guest Limit Period (min)',
+        type: 'number',
+        min: 1,
+        max: 1440,
+        presets: [5, 10, 30, 60, 1440],
+        help: 'Rolling window in minutes for the guest request limit (1-1440)',
+    },
     allowVideoSearch: {
         label: 'Video Search',
         type: 'boolean',
@@ -168,6 +184,10 @@ const NUMBER_CONFIG_KEYS = CONFIG_KEYS.filter(
     (key) => CONFIG_FIELDS[key].type === 'number',
 );
 const NUMBER_PRESETS = [0, 1, 3, 5, 10, 25];
+const WEB_GUEST_CONFIG_KEYS: ReadonlyArray<keyof typeof CONFIG_FIELDS> = [
+    'guestRequestLimit',
+    'guestRequestPeriodMinutes',
+];
 
 type ConfigKey = keyof typeof CONFIG_FIELDS;
 
@@ -181,6 +201,8 @@ const CONFIG_ICONS: Record<ConfigKey, string> = {
     maxQueueSize: '📋',
     playNextCommand: '⏭️',
     dailyPlayNextLimit: '📆',
+    guestRequestLimit: '👥',
+    guestRequestPeriodMinutes: '⏱️',
     allowVideoSearch: '🎬',
     nextCommand: '⏩',
     nextOnlyAdmin: '🛡️',
@@ -201,6 +223,8 @@ const CONFIG_BUTTON_LABELS: Record<ConfigKey, string> = {
     maxQueueSize: 'Max queue',
     playNextCommand: 'Play Next',
     dailyPlayNextLimit: 'Daily limit',
+    guestRequestLimit: 'Guest limit',
+    guestRequestPeriodMinutes: 'Guest period',
     allowVideoSearch: 'Video',
     nextCommand: 'Next',
     nextOnlyAdmin: 'Next admin',
@@ -288,6 +312,8 @@ export class PlaybackTelegramController {
         if (typeof value === 'boolean') return value ? 'on' : 'off';
         if (key === 'dailyPlayNextLimit' && value === 0) return 'unlimited';
         if (key === 'dailyPlayNextLimit') return `${value}/day`;
+        if (key === 'guestRequestLimit' && value === 0) return 'unlimited';
+        if (key === 'guestRequestPeriodMinutes') return `${value} min`;
         return `${value}`;
     }
 
@@ -314,6 +340,17 @@ export class PlaybackTelegramController {
             this.formatConfigLine(feature, 'maxQueueSize'),
             this.formatConfigLine(feature, 'playNextCommand'),
             this.formatConfigLine(feature, 'dailyPlayNextLimit'),
+            ...(ENV.WEB_ROOMS.enabled
+                ? [
+                      '',
+                      htmlBold('Web Guests'),
+                      this.formatConfigLine(feature, 'guestRequestLimit'),
+                      this.formatConfigLine(
+                          feature,
+                          'guestRequestPeriodMinutes',
+                      ),
+                  ]
+                : []),
             '',
             htmlBold('Playback Controls'),
             this.formatConfigLine(feature, 'nextCommand'),
@@ -385,9 +422,9 @@ export class PlaybackTelegramController {
             [toggle('unmuteCommand')],
             [toggle('volumeCommand')],
             [this.styledButton(`Requester display: ${isRequesterDisplay(feature.requesterDisplay) ? requesterDisplayOptions[feature.requesterDisplay] : 'Hidden'}`, 'config:requester-display')],
-            ...NUMBER_CONFIG_KEYS.map((key) => [
-                this.configNumberButton(feature, key),
-            ]),
+            ...NUMBER_CONFIG_KEYS.filter(
+                (key) => ENV.WEB_ROOMS.enabled || !WEB_GUEST_CONFIG_KEYS.includes(key),
+            ).map((key) => [this.configNumberButton(feature, key)]),
             ...(ENV.WEB_ROOMS.enabled && this.webAccess
                 ? shareCode
                     ? [
@@ -543,7 +580,13 @@ export class PlaybackTelegramController {
     private buildNumberKeyboard(key: ConfigKey) {
         const field = CONFIG_FIELDS[key];
         const min = field.type === 'number' ? field.min : 1;
-        const presets = NUMBER_PRESETS.filter((value) => value >= min).map(
+        const max =
+            field.type === 'number' && 'max' in field ? field.max : Infinity;
+        const source: readonly number[] =
+            'presets' in field ? field.presets : NUMBER_PRESETS;
+        const presets = source
+            .filter((value) => value >= min && value <= max)
+            .map(
             (value) =>
                 this.styledButton(
                     `${value}`,
@@ -1604,7 +1647,11 @@ export class PlaybackTelegramController {
         }
 
         if (action === 'set' && field.type === 'number') {
-            const errMsg = validateConfigNumber(rawValue, field.min);
+            const errMsg = validateConfigNumber(
+                rawValue,
+                field.min,
+                'max' in field ? field.max : undefined,
+            );
             if (errMsg !== '') {
                 await ctx.answerCbQuery(errMsg);
                 return;
@@ -1942,6 +1989,7 @@ export class PlaybackTelegramController {
                         const errMsg = validateConfigNumber(
                             msg.text,
                             field.type === 'number' ? field.min : 1,
+                            'max' in field ? field.max : undefined,
                         );
                         if (errMsg !== '') {
                             await ctx.reply(errMsg);

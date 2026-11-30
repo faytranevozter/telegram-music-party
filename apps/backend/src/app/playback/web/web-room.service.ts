@@ -127,7 +127,7 @@ export class WebRoomService {
         const feature = room.Feature;
         if (this.player.currentPlayerState(roomId)?.mix)
             throw new ConflictException({ status: 'player-in-mix' });
-        const webGuestQuota = room.chatId === null && feature && feature.guestRequestLimit > 0 && !(await actor.isAdmin())
+        const webGuestQuota = actor.source === 'web' && feature && feature.guestRequestLimit > 0 && !(await actor.isAdmin())
             ? { limit: feature.guestRequestLimit, periodMinutes: feature.guestRequestPeriodMinutes }
             : undefined;
         const result = await this.queue.request({
