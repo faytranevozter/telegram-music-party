@@ -35,7 +35,7 @@ export class WebRoomService {
         string,
         Promise<AutoplayPreview>
     >();
-    private readonly lyricsProvider = new WebRoomLyrics();
+    private readonly lyricsProvider: WebRoomLyrics;
 
     constructor(
         @Inject('KEYV_CACHE') private readonly cache: Keyv,
@@ -44,7 +44,9 @@ export class WebRoomService {
         private readonly player: PlaybackGateway,
         private readonly queue: QueueRequestService,
         private readonly votes: VoteService,
-    ) {}
+    ) {
+        this.lyricsProvider = new WebRoomLyrics(searchProvider);
+    }
 
     async lyrics(roomId: string) {
         if (!(await this.playback.getRoomFeature(roomId))?.syncedLyrics)

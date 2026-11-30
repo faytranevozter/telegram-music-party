@@ -8,9 +8,10 @@ export type PlaybackClock = {
     track: { videoId: string; trackId: string } | null;
     sample: { videoId: string; trackId: string; positionMs: number; durationMs: number; rate: number; advancing: boolean; sampledAt: number } | null;
 };
-export type LyricLine = { startMs: number; endMs?: number; text: string };
+export type LyricPhrase = { startMs: number; endMs?: number; text: string; segments?: { text: string; startMs?: number; endMs?: number }[] };
+export type LyricLine = LyricPhrase & { background?: LyricPhrase[] };
 export type LyricsResult =
-    | { status: 'ok'; videoId: string; trackId: string; source: string; lines: LyricLine[] }
+    | { status: 'ok'; videoId: string; trackId: string; source: string; timing?: 'syllable' | 'word' | 'line' | 'unsynced'; lines: LyricLine[]; submitter?: { keyId: string; displayName: string }; songwriters?: string[] }
     | { status: 'not-found' | 'unavailable'; videoId: string; trackId: string }
     | { status: 'waiting' | 'disabled' };
 export type RoomState = {

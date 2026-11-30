@@ -96,6 +96,10 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
         : playerState?.state === 'standby' ? 'Standing by'
         : 'Playback status unavailable';
     const muteStatus = playerState?.muted ? ' · Muted' : '';
+    const control = (action: Control) => void act(async () => {
+        await api.control(token, action);
+        return `${controlLabels[action]} sent to player.`;
+    });
     return <section className="room">
         <RoomHeader name={state?.name ?? 'Listening room'} role={state ? state.role === 'owner' ? 'Host' : 'Guest' : undefined} connection={state ? { label: state.playerOnline ? 'Player connected' : 'Player offline', online: state.playerOnline } : undefined}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => state?.role === 'owner' || !state ? setConfirmLeave(true) : onLeave()}>Leave room</button>
@@ -124,16 +128,15 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                             const result = await api.vote(token);
                             return result.status === 'passed' ? 'The room voted to skip.' : `Vote recorded (${result.count}/${result.required}).`;
                         }) }}
-                        onControl={(action) => void act(async () => {
-                            await api.control(token, action);
-                            return `${controlLabels[action]} sent to player.`;
-                        })}
+                        onControl={control}
                 />}
             />
             {lyricsEnabled && showLyrics && <LyricsPanel key={lyricsTrackId ?? 'waiting'} id={lyricsId} api={api} token={token}
                 trackId={lyricsTrackId} clock={trackClock} live={live} playerOnline={state.playerOnline}
                 hasTrack={Boolean(state.nowPlaying)} adPlaying={playerState?.adPlaying === true} onRevoked={onRevoked}
-                fullscreen={fullscreenLyrics} onFullscreenChange={setFullscreenLyrics} />}
+                fullscreen={fullscreenLyrics} onFullscreenChange={setFullscreenLyrics} track={state.nowPlaying}
+                transport={{ paused: playerState?.state !== 'playing', disabled: busy || !state.playerOnline,
+                    allowed: state.capabilities.controls, onControl: control }} />}
             {inMix && <div className="alert alert-warning alert-soft" role="status">
                 <svg aria-hidden="true" className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3h.01" /></svg>
                 <div>

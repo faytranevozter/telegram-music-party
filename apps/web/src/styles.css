@@ -76,10 +76,22 @@
     :focus-visible { @apply outline outline-2 outline-offset-2 outline-primary; }
 }
 
+button:focus-visible, .btn:focus-visible {
+    outline: 2px solid var(--button-focus-ring, var(--color-primary));
+    outline-offset: 3px;
+}
+
+.btn-ghost:focus-visible {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    border-color: transparent;
+}
+
+.bg-neutral.text-neutral-content { --button-focus-ring: var(--color-neutral-content); }
+
 @layer components {
     .frame { @apply mx-auto max-w-6xl px-4 sm:px-8; }
     .frame main { @apply min-h-[70vh] py-6 sm:py-10; }
-    .frame footer { @apply flex gap-5 border-t border-base-300 py-4 text-sm; }
+    .frame > footer { @apply flex gap-5 border-t border-base-300 py-4 text-sm; }
     .room { @apply grid gap-4; }
     .room-heading { @apply flex items-start justify-between gap-3; }
     .room-heading > h1 { @apply min-w-0; }

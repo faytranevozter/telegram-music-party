@@ -12,8 +12,24 @@ import {
 
 export interface VideoSearchClient {
     search(query: string, filters: { type: 'video' }): Promise<unknown>;
+    getInfo?(id: string): Promise<{
+        captions?: {
+            caption_tracks?: { kind?: string; language_code: string }[];
+        };
+        getTranscript(): Promise<{
+            selectedLanguage: string;
+            transcript: {
+                content: {
+                    body: { initial_segments: readonly unknown[] } | null;
+                } | null;
+            };
+        }>;
+    }>;
     music: {
         search(query: string, filters: { type: 'song' }): Promise<unknown>;
+        getLyrics?(
+            id: string,
+        ): Promise<{ description: { toString(): string } } | undefined>;
     };
 }
 
@@ -85,6 +101,65 @@ export class YTMusicService {
         }
     }
 
+    private getClient() {
+        this.client ??= this.bounded(this.createClient()).catch(
+            (error: unknown) => {
+                this.client = null;
+                if (error instanceof SearchProviderError) throw error;
+                throw new SearchProviderError('initialization');
+            },
+        );
+        return this.client;
+    }
+
+    async getCaptions(videoId: string) {
+        const client = await this.getClient();
+        return this.bounded(
+            (async () => {
+                const info = await client.getInfo?.(videoId);
+                const tracks = info?.captions?.caption_tracks;
+                if (!info || !tracks?.some(({ kind }) => kind !== 'asr'))
+                    return [];
+                const transcript = await info.getTranscript();
+                if (/auto.generated/i.test(transcript.selectedLanguage))
+                    return [];
+                return (
+                    transcript?.transcript.content?.body?.initial_segments ?? []
+                ).flatMap((entry) => {
+                    if (!entry || typeof entry !== 'object') return [];
+                    const { start_ms, end_ms, snippet } = entry as Record<
+                        string,
+                        unknown
+                    >;
+                    const startMs =
+                        typeof start_ms === 'string' ? Number(start_ms) : NaN;
+                    const endMs =
+                        typeof end_ms === 'string' ? Number(end_ms) : NaN;
+                    if (
+                        !Number.isFinite(startMs) ||
+                        !Number.isFinite(endMs) ||
+                        startMs < 0 ||
+                        endMs <= startMs ||
+                        !snippet ||
+                        typeof snippet !== 'object' ||
+                        !('text' in snippet) ||
+                        typeof snippet.text !== 'string'
+                    )
+                        return [];
+                    return [{ startMs, endMs, text: snippet.text.trim() }];
+                });
+            })(),
+        );
+    }
+
+    async getPlainLyrics(videoId: string) {
+        const client = await this.getClient();
+        const lyrics = await this.bounded(
+            client.music.getLyrics?.(videoId) ?? Promise.resolve(undefined),
+        );
+        return lyrics?.description.toString();
+    }
+
     async searchSongs(
         keyword: string,
         type: VideoSearchType = 'song',
@@ -129,16 +204,7 @@ export class YTMusicService {
             if (ENV.REMOTE_SEARCH.enabled) {
                 return await searchRemote(ENV.REMOTE_SEARCH, query, type);
             }
-            if (!this.client) {
-                this.client = this.bounded(this.createClient()).catch(
-                    (error: unknown) => {
-                        this.client = null;
-                        if (error instanceof SearchProviderError) throw error;
-                        throw new SearchProviderError('initialization');
-                    },
-                );
-            }
-            const client = await this.client;
+            const client = await this.getClient();
             let response: unknown;
             try {
                 response = await this.bounded(

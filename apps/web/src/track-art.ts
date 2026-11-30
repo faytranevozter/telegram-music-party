@@ -1,4 +1,4 @@
-export function coverSources(videoId?: string, thumbnailUrl?: string | null): string[] {
+export function coverSources(videoId?: string, thumbnailUrl?: string | null, highResolution = false): string[] {
     const sources: string[] = [];
     if (thumbnailUrl) {
         try {
@@ -7,8 +7,11 @@ export function coverSources(videoId?: string, thumbnailUrl?: string | null): st
         } catch { /* Unusable provider artwork. */ }
     }
     if (videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-        const fallback = `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
-        if (!sources.includes(fallback)) sources.push(fallback);
+        const sizes = highResolution ? ['maxresdefault', 'sddefault', 'hqdefault', 'mqdefault'] : ['mqdefault'];
+        for (const size of sizes) {
+            const fallback = `https://i.ytimg.com/vi/${videoId}/${size}.jpg`;
+            if (!sources.includes(fallback)) sources.push(fallback);
+        }
     }
     return sources;
 }
