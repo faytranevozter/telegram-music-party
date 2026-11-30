@@ -12,7 +12,7 @@ export function activeLyric(lines: LyricLine[], position: number | null) {
     return -1;
 }
 
-export function LyricsPanel({ id, api, token, trackId, clock, live, playerOnline, hasTrack, adPlaying, onRevoked }: {
+export function LyricsPanel({ id, api, token, trackId, clock, live, playerOnline, hasTrack, adPlaying, onRevoked, fullscreen, onFullscreenChange }: {
     id: string;
     api: WebApi;
     token: string;
@@ -23,6 +23,8 @@ export function LyricsPanel({ id, api, token, trackId, clock, live, playerOnline
     hasTrack: boolean;
     adPlaying: boolean;
     onRevoked: () => void;
+    fullscreen: boolean;
+    onFullscreenChange: (fullscreen: boolean) => void;
 }) {
     const [result, setResult] = useState<LyricsResult>();
     const [failed, setFailed] = useState(false);
@@ -31,7 +33,24 @@ export function LyricsPanel({ id, api, token, trackId, clock, live, playerOnline
     const [now, setNow] = useState(() => performance.now());
     const scroller = useRef<HTMLDivElement>(null);
     const currentLine = useRef<HTMLLIElement>(null);
+    const dialog = useRef<HTMLDialogElement>(null);
+    const fullscreenButton = useRef<HTMLButtonElement>(null);
+    const restoreFocus = useRef(false);
     const shouldLoad = Boolean(trackId && live && !adPlaying && !failed && (!result || result.status === 'waiting'));
+
+    useEffect(() => {
+        if (fullscreen) {
+            if (dialog.current && !dialog.current.open) dialog.current.showModal();
+        } else if (restoreFocus.current) {
+            fullscreenButton.current?.focus();
+            restoreFocus.current = false;
+        }
+    }, [fullscreen]);
+
+    function exitFullscreen() {
+        restoreFocus.current = true;
+        onFullscreenChange(false);
+    }
 
     useEffect(() => {
         if (!shouldLoad) return;
@@ -63,7 +82,7 @@ export function LyricsPanel({ id, api, token, trackId, clock, live, playerOnline
         if (!following || !view || !line) return;
         const offset = line.getBoundingClientRect().top - view.getBoundingClientRect().top;
         view.scrollTop += offset - (view.clientHeight - line.offsetHeight) / 2;
-    }, [active, following]);
+    }, [active, following, fullscreen]);
 
     function retry() {
         setResult(undefined);
@@ -83,23 +102,31 @@ export function LyricsPanel({ id, api, token, trackId, clock, live, playerOnline
         : loaded ? position === null ? 'Waiting for the host’s playback position…' : ''
         : 'Loading synced lyrics…';
 
-    return <section id={id} className="card border border-base-300 bg-base-100" aria-label="Synced lyrics">
-        <div className="card-body gap-3 p-4 sm:p-6">
+    const content = <>
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2>Lyrics</h2>
                     {loaded && <p className="text-sm text-base-content/70">Source: {result.source}</p>}
                 </div>
-                {loaded && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFollowing(!following)}>{following ? 'Pause auto-scroll' : 'Resume auto-scroll'}</button>}
-                {live && trackId && unavailable && <button type="button" className="btn btn-sm" onClick={retry}>Retry lyrics</button>}
+                <div className="flex flex-wrap items-center gap-2">
+                    {loaded && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFollowing(!following)}>{following ? 'Pause auto-scroll' : 'Resume auto-scroll'}</button>}
+                    {live && trackId && unavailable && <button type="button" className="btn btn-sm" onClick={retry}>Retry lyrics</button>}
+                    <button ref={fullscreenButton} type="button" className="btn btn-ghost btn-sm" autoFocus={fullscreen}
+                        aria-haspopup={fullscreen ? undefined : 'dialog'} onClick={() => fullscreen ? exitFullscreen() : onFullscreenChange(true)}>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                            <path d={fullscreen ? 'M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6' : 'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6'} />
+                        </svg>
+                        {fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+                    </button>
+                </div>
             </div>
             {message && <p className="text-sm text-base-content/75" role="status">{message}</p>}
-            {loaded && <div ref={scroller} tabIndex={0} role="region" aria-label="Lyric lines" className="max-h-72 overflow-y-auto overscroll-contain rounded-field focus-visible:outline-2"
+            {loaded && <div ref={scroller} tabIndex={0} role="region" aria-label="Lyric lines" className={`overflow-y-auto overscroll-contain rounded-field focus-visible:outline-2 ${fullscreen ? 'min-h-0 flex-1' : 'max-h-72'}`}
                 onWheel={() => setFollowing(false)} onTouchMove={() => setFollowing(false)}
                 onKeyDown={(event) => {
                     if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) setFollowing(false);
                 }}>
-                <ol className="space-y-1 py-2 text-lg leading-snug sm:text-xl">
+                <ol className={fullscreen ? 'mx-auto max-w-4xl space-y-2 py-4 text-2xl leading-snug sm:text-4xl' : 'space-y-1 py-2 text-lg leading-snug sm:text-xl'}>
                     {result.lines.map((line, index) => <li key={`${line.startMs}:${index}`} ref={index === active ? currentLine : undefined}
                         aria-current={index === active ? 'true' : undefined}
                         className={`break-words border-s-4 px-3 py-2 ${index === active ? 'border-primary bg-base-200 font-semibold' : 'border-transparent text-base-content/70'}`}>
@@ -107,6 +134,16 @@ export function LyricsPanel({ id, api, token, trackId, clock, live, playerOnline
                     </li>)}
                 </ol>
             </div>}
+    </>;
+
+    if (fullscreen) return <dialog ref={dialog} id={id} className="modal" aria-label="Fullscreen lyrics"
+        onCancel={(event) => { event.preventDefault(); exitFullscreen(); }}>
+        <div className="modal-box flex h-dvh max-h-none w-full max-w-none flex-col gap-3 rounded-none bg-base-100 p-4 text-base-content shadow-none transition-none sm:p-6">
+            {content}
         </div>
+    </dialog>;
+
+    return <section id={id} className="card border border-base-300 bg-base-100" aria-label="Synced lyrics">
+        <div className="card-body gap-3 p-4 sm:p-6">{content}</div>
     </section>;
 }

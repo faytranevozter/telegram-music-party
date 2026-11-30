@@ -27,6 +27,7 @@ const isDesktop = () => window.matchMedia?.(desktopQuery).matches ?? false;
 export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: string; onLeave: () => void; onRevoked: () => void}) {
     const { state, live, clock, error, refresh, refusedRequest, dismissRefusedRequest } = useRoom(api, token, onRevoked);
     const [showLyrics, setShowLyrics] = useState(false);
+    const [fullscreenLyrics, setFullscreenLyrics] = useState(false);
     const lyricsId = useId();
     const [query, setQuery] = useState('');
     const [type, setType] = useState<'song' | 'video'>('song');
@@ -131,7 +132,8 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
             />
             {lyricsEnabled && showLyrics && <LyricsPanel key={lyricsTrackId ?? 'waiting'} id={lyricsId} api={api} token={token}
                 trackId={lyricsTrackId} clock={trackClock} live={live} playerOnline={state.playerOnline}
-                hasTrack={Boolean(state.nowPlaying)} adPlaying={playerState?.adPlaying === true} onRevoked={onRevoked} />}
+                hasTrack={Boolean(state.nowPlaying)} adPlaying={playerState?.adPlaying === true} onRevoked={onRevoked}
+                fullscreen={fullscreenLyrics} onFullscreenChange={setFullscreenLyrics} />}
             {inMix && <div className="alert alert-warning alert-soft" role="status">
                 <svg aria-hidden="true" className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3h.01" /></svg>
                 <div>
