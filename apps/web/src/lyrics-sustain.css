@@ -195,11 +195,11 @@
 .sustain-line:where([data-upcoming])[data-distance='3'] { opacity: 0.4; }
 .sustain-line:where([data-upcoming]):is([data-distance='4'], [data-distance='5']) { opacity: 0.3; }
 .sustain-lines:where([data-waiting-for-line]) .sustain-line { opacity: 0.55; }
-.sustain-line:hover, .sustain-scroll:focus-visible .sustain-line { opacity: 1; filter: none; }
+.sustain-line:not([data-upcoming]):hover, .sustain-scroll:focus-visible .sustain-line { opacity: 1; filter: none; }
 
 .sustain-fullscreen .sustain-line[data-past] { opacity: 0; }
 .sustain-fullscreen .sustain-line[data-upcoming] { color: #fff; opacity: var(--sustain-unplayed-opacity); }
-.sustain-fullscreen .sustain-line:hover,
+.sustain-fullscreen .sustain-line:not([data-upcoming]):hover,
 .sustain-fullscreen .sustain-scroll:focus-visible .sustain-line { opacity: 1; filter: none; }
 
 .sustain-fullscreen .sustain-line[data-upcoming][data-distance='1'] { filter: blur(0.75px); }

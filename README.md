@@ -276,6 +276,17 @@ timezone boundaries, attribution limits, and retention.
 [Privacy Policy](./PRIVACY.md) for the browser extension. Published at
 <https://ytparty.my.id/privacy>.
 
+## Credits
+
+Synced lyrics in the web room come from these projects and services:
+
+- [Better Lyrics](https://betterlyrics.org/) for the lyrics API (including its Portato and Legato sources)
+- [Unison](https://unison.betterlyrics.org/), the community lyrics database by Better Lyrics. Its data is under the [Unison Community License](https://github.com/better-lyrics/unison/blob/master/LICENSE-DATA.md), and the web room credits each submitter.
+- [LRCLIB](https://lrclib.net/) for line-synced lyrics
+- YouTube Music captions and lyrics as a fallback
+
+The lyrics view adapts the [Sustain](https://github.com/better-lyrics/theme-sustain) theme by Better Lyrics, used under the MIT License.
+
 ## License
 
 [MIT](./LICENSE.md)
