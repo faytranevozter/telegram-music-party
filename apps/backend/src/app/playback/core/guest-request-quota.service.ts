@@ -30,26 +30,49 @@ export class GuestRequestQuotaService {
 
     private client() {
         const store: unknown = this.cache.store;
-        if (!(store instanceof KeyvRedis)) throw new Error('Guest request quota requires Redis');
+        if (!(store instanceof KeyvRedis))
+            throw new Error('Guest request quota requires Redis');
         return store.client;
     }
 
     private key(roomId: string, userRef: string) {
-        const digest = createHash('sha256').update(JSON.stringify([roomId, userRef])).digest('hex');
+        const digest = createHash('sha256')
+            .update(JSON.stringify([roomId, userRef]))
+            .digest('hex');
         return `ytparty:guest-request-quota:${digest}`;
     }
 
-    async reserve(roomId: string, userRef: string, limit: number, periodMinutes: number): Promise<GuestQuotaReservation> {
+    async reserve(
+        roomId: string,
+        userRef: string,
+        limit: number,
+        periodMinutes: number,
+    ): Promise<GuestQuotaReservation> {
         const reservationId = randomUUID();
         const retryAt = await this.client().eval(reserve, {
             keys: [this.key(roomId, userRef)],
-            arguments: [String(periodMinutes * 60_000), String(limit), reservationId],
+            arguments: [
+                String(periodMinutes * 60_000),
+                String(limit),
+                reservationId,
+            ],
         });
-        if (typeof retryAt !== 'number' || !Number.isSafeInteger(retryAt) || retryAt < 0) throw new Error('Invalid guest quota response');
-        return retryAt ? { allowed: false, retryAt } : { allowed: true, reservationId };
+        if (
+            typeof retryAt !== 'number' ||
+            !Number.isSafeInteger(retryAt) ||
+            retryAt < 0
+        )
+            throw new Error('Invalid guest quota response');
+        return retryAt
+            ? { allowed: false, retryAt }
+            : { allowed: true, reservationId };
     }
 
-    async release(roomId: string, userRef: string, reservationId: string): Promise<void> {
+    async release(
+        roomId: string,
+        userRef: string,
+        reservationId: string,
+    ): Promise<void> {
         await this.client().zRem(this.key(roomId, userRef), reservationId);
     }
 }

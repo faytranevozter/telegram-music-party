@@ -44,7 +44,11 @@ import { VoteService } from './core/vote.service';
 import { PlayNextQuotaService } from './core/play-next-quota.service';
 import { QueueRequestService } from './core/queue-request.service';
 import { describeSongPlain } from './core/song-label';
-import { isRequesterDisplay, requesterDisplayOptions, requesterLabel } from './core/requester-display';
+import {
+    isRequesterDisplay,
+    requesterDisplayOptions,
+    requesterLabel,
+} from './core/requester-display';
 import { telegramActor } from './telegram-actor';
 import { telegramUserRef } from './core/user-ref';
 import type { Feature } from '@prisma/client';
@@ -430,9 +434,16 @@ export class PlaybackTelegramController {
             [toggle('muteCommand')],
             [toggle('unmuteCommand')],
             [toggle('volumeCommand')],
-            [this.styledButton(`Requester display: ${isRequesterDisplay(feature.requesterDisplay) ? requesterDisplayOptions[feature.requesterDisplay] : 'Hidden'}`, 'config:requester-display')],
+            [
+                this.styledButton(
+                    `Requester display: ${isRequesterDisplay(feature.requesterDisplay) ? requesterDisplayOptions[feature.requesterDisplay] : 'Hidden'}`,
+                    'config:requester-display',
+                ),
+            ],
             ...NUMBER_CONFIG_KEYS.filter(
-                (key) => ENV.WEB_ROOMS.enabled || !WEB_GUEST_CONFIG_KEYS.includes(key),
+                (key) =>
+                    ENV.WEB_ROOMS.enabled ||
+                    !WEB_GUEST_CONFIG_KEYS.includes(key),
             ).map((key) => [this.configNumberButton(feature, key)]),
             ...(ENV.WEB_ROOMS.enabled && this.webAccess
                 ? shareCode
@@ -595,14 +606,13 @@ export class PlaybackTelegramController {
             'presets' in field ? field.presets : NUMBER_PRESETS;
         const presets = source
             .filter((value) => value >= min && value <= max)
-            .map(
-            (value) =>
+            .map((value) =>
                 this.styledButton(
                     `${value}`,
                     `config:set:${key}:${value}`,
                     'primary',
                 ),
-        );
+            );
         const presetRows: StyledButton[][] = [];
         for (let i = 0; i < presets.length; i += 3) {
             presetRows.push(presets.slice(i, i + 3));
@@ -1585,19 +1595,34 @@ export class PlaybackTelegramController {
         if (action === 'requester-display') {
             if (rawKey === undefined) {
                 await ctx.answerCbQuery('Choose requester display');
-                await this.safeEdit(() => ctx.editMessageText(
-                    'Requester display\n\nApplies to queued requests here and on the web. Show names uses the display name saved when each track was requested.',
-                    Markup.inlineKeyboard([
-                        ...Object.entries(requesterDisplayOptions).map(([mode, label]) => [this.styledButton(label, `config:requester-display:${mode}`)]),
-                        [this.styledButton('Back', 'config:back')],
-                    ]),
-                ));
+                await this.safeEdit(() =>
+                    ctx.editMessageText(
+                        'Requester display\n\nApplies to queued requests here and on the web. Show names uses the display name saved when each track was requested.',
+                        Markup.inlineKeyboard([
+                            ...Object.entries(requesterDisplayOptions).map(
+                                ([mode, label]) => [
+                                    this.styledButton(
+                                        label,
+                                        `config:requester-display:${mode}`,
+                                    ),
+                                ],
+                            ),
+                            [this.styledButton('Back', 'config:back')],
+                        ]),
+                    ),
+                );
             } else if (rawValue !== undefined || !isRequesterDisplay(rawKey)) {
                 await ctx.answerCbQuery('Unknown setting');
             } else {
-                await this.playbackService.setFeature(room.id, 'requesterDisplay', rawKey);
+                await this.playbackService.setFeature(
+                    room.id,
+                    'requesterDisplay',
+                    rawKey,
+                );
                 this.gateway.roomChanged?.(room.id);
-                await ctx.answerCbQuery(`Requester display: ${requesterDisplayOptions[rawKey]}`);
+                await ctx.answerCbQuery(
+                    `Requester display: ${requesterDisplayOptions[rawKey]}`,
+                );
                 await this.editConfigMessage(ctx, chatId, threadId);
             }
             return;
@@ -1629,7 +1654,8 @@ export class PlaybackTelegramController {
         if (action === 'toggle' && field.type === 'boolean') {
             const value = !(room.Feature[key] as boolean);
             await this.playbackService.setFeature(room.id, key, value);
-            if (key === 'syncedLyrics') this.gateway.setRoomLyrics(room.id, value);
+            if (key === 'syncedLyrics')
+                this.gateway.setRoomLyrics(room.id, value);
             this.gateway.roomChanged?.(room.id);
             await ctx.answerCbQuery(`Set ${field.label} to ${value}`);
             await this.editConfigMessage(ctx, chatId, threadId);
@@ -2630,13 +2656,17 @@ export class PlaybackTelegramController {
         const upcoming =
             currentIndex >= 0 ? data.slice(currentIndex + 1) : data;
         const requestsByUrl = new Map(requests.map((item) => [item.url, item]));
-        const userQueue = upcoming.filter((item) => requestsByUrl.has(item.url));
+        const userQueue = upcoming.filter((item) =>
+            requestsByUrl.has(item.url),
+        );
         for (const request of requests) {
             if (!data.some((item) => item.url === request.url)) {
                 userQueue.push({ ...request, artist: '', current: false });
             }
         }
-        const autoplay = upcoming.filter((item) => !requestsByUrl.has(item.url));
+        const autoplay = upcoming.filter(
+            (item) => !requestsByUrl.has(item.url),
+        );
         const formatTrack = (item: { title: string; artist: string }) =>
             `${escapeHtml(item.title.slice(0, 120) || 'Unknown track')}${item.artist ? ` — ${escapeHtml(item.artist.slice(0, 80))}` : ''}`;
         const lines = [`🎧 ${htmlBold('YouTube Music queue')}`];
@@ -2656,7 +2686,10 @@ export class PlaybackTelegramController {
             let length = 0;
             for (const item of items.slice(0, limit)) {
                 const requester = showRequester
-                    ? requesterLabel(room.Feature?.requesterDisplay, requestsByUrl.get(item.url)?.requesterDisplayName)
+                    ? requesterLabel(
+                          room.Feature?.requesterDisplay,
+                          requestsByUrl.get(item.url)?.requesterDisplayName,
+                      )
                     : undefined;
                 const line = `${shown + 1}. ${formatTrack(item)}${requester ? ` — Requested by ${escapeHtml(requester)}` : ''}`;
                 if (length + line.length > budget) break;

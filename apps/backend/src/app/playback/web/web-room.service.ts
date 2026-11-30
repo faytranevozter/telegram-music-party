@@ -18,12 +18,23 @@ import { controlAccess, type WebControl } from './web-room-state.service';
 import { WebRoomLyrics } from './web-room-lyrics';
 
 type AutoplayPreview =
-    | { status: 'ok'; tracks: { videoId: string; title: string; artist: string; durationSeconds?: number }[] }
+    | {
+          status: 'ok';
+          tracks: {
+              videoId: string;
+              title: string;
+              artist: string;
+              durationSeconds?: number;
+          }[];
+      }
     | { status: 'offline' | 'unavailable' | 'timeout' };
 
 @Injectable()
 export class WebRoomService {
-    private readonly autoplayReads = new Map<string, Promise<AutoplayPreview>>();
+    private readonly autoplayReads = new Map<
+        string,
+        Promise<AutoplayPreview>
+    >();
     private readonly lyricsProvider = new WebRoomLyrics();
 
     constructor(
@@ -36,15 +47,23 @@ export class WebRoomService {
     ) {}
 
     async lyrics(roomId: string) {
-        if (!(await this.playback.getRoomFeature(roomId))?.syncedLyrics) return { status: 'disabled' } as const;
+        if (!(await this.playback.getRoomFeature(roomId))?.syncedLyrics)
+            return { status: 'disabled' } as const;
         const track = this.player.lyricsTrack(roomId);
-        if (!track?.title.trim() || !track.artist.trim() || !track.duration) return { status: 'waiting' } as const;
+        if (!track?.title.trim() || !track.artist.trim() || !track.duration)
+            return { status: 'waiting' } as const;
         const result = await this.lyricsProvider.lookup(track);
-        if (!(await this.playback.getRoomFeature(roomId))?.syncedLyrics) return { status: 'disabled' } as const;
+        if (!(await this.playback.getRoomFeature(roomId))?.syncedLyrics)
+            return { status: 'disabled' } as const;
         const current = this.player.lyricsTrack(roomId);
-        if (current?.trackId !== track.trackId || current.title !== track.title ||
-            current.artist !== track.artist || current.duration !== track.duration ||
-            (track.album && current.album !== track.album)) return { status: 'waiting' } as const;
+        if (
+            current?.trackId !== track.trackId ||
+            current.title !== track.title ||
+            current.artist !== track.artist ||
+            current.duration !== track.duration ||
+            (track.album && current.album !== track.album)
+        )
+            return { status: 'waiting' } as const;
         return { ...result, videoId: track.videoId, trackId: track.trackId };
     }
 
@@ -57,30 +76,46 @@ export class WebRoomService {
     autoplay(roomId: string): Promise<AutoplayPreview> {
         const pending = this.autoplayReads.get(roomId);
         if (pending) return pending;
-        const read = this.readAutoplay(roomId).finally(() => this.autoplayReads.delete(roomId));
+        const read = this.readAutoplay(roomId).finally(() =>
+            this.autoplayReads.delete(roomId),
+        );
         this.autoplayReads.set(roomId, read);
         return read;
     }
 
     private async readAutoplay(roomId: string): Promise<AutoplayPreview> {
-        if (!(await this.player.playerOnline(roomId))) return { status: 'offline' };
+        if (!(await this.player.playerOnline(roomId)))
+            return { status: 'offline' };
         const result = await this.player.getPlayerQueue(roomId);
-        if (!(await this.player.playerOnline(roomId))) return { status: 'offline' };
+        if (!(await this.player.playerOnline(roomId)))
+            return { status: 'offline' };
         if (result.status !== 'ok') return { status: result.status };
         if (!result.items.length) return { status: 'ok', tracks: [] };
 
-        const anchors = result.items.flatMap((track, index) => track.current ? [index] : []);
+        const anchors = result.items.flatMap((track, index) =>
+            track.current ? [index] : [],
+        );
         if (!anchors.length) {
             const current = this.player.currentTrack(roomId)?.videoId;
-            result.items.forEach((track, index) => { if (track.url === current) anchors.push(index); });
+            result.items.forEach((track, index) => {
+                if (track.url === current) anchors.push(index);
+            });
         }
         if (anchors.length !== 1) return { status: 'unavailable' };
 
-        const requests = new Set((await this.playback.getQueues(roomId)).map((track) => track.url));
-        const tracks = result.items.slice(anchors[0] + 1)
+        const requests = new Set(
+            (await this.playback.getQueues(roomId)).map((track) => track.url),
+        );
+        const tracks = result.items
+            .slice(anchors[0] + 1)
             .filter((track) => !requests.has(track.url))
             .slice(0, 5)
-            .map(({ url, title, artist, durationSeconds }) => ({ videoId: url, title, artist, ...(durationSeconds === undefined ? {} : { durationSeconds }) }));
+            .map(({ url, title, artist, durationSeconds }) => ({
+                videoId: url,
+                title,
+                artist,
+                ...(durationSeconds === undefined ? {} : { durationSeconds }),
+            }));
         return { status: 'ok', tracks };
     }
 
@@ -142,9 +177,16 @@ export class WebRoomService {
         const feature = room.Feature;
         if (this.player.currentPlayerState(roomId)?.mix)
             throw new ConflictException({ status: 'player-in-mix' });
-        const webGuestQuota = actor.source === 'web' && feature && feature.guestRequestLimit > 0 && !(await actor.isAdmin())
-            ? { limit: feature.guestRequestLimit, periodMinutes: feature.guestRequestPeriodMinutes }
-            : undefined;
+        const webGuestQuota =
+            actor.source === 'web' &&
+            feature &&
+            feature.guestRequestLimit > 0 &&
+            !(await actor.isAdmin())
+                ? {
+                      limit: feature.guestRequestLimit,
+                      periodMinutes: feature.guestRequestPeriodMinutes,
+                  }
+                : undefined;
         const result = await this.queue.request({
             room,
             webGuestQuota,

@@ -1,4 +1,9 @@
-import { Injectable, HttpException, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
+import {
+    Injectable,
+    HttpException,
+    HttpStatus,
+    ServiceUnavailableException,
+} from '@nestjs/common';
 import { PlaybackService } from '../playback.service';
 import { PlaybackGateway } from '../playback.gateway';
 import { AnalyticsService } from 'src/app/analytics/analytics.service';
@@ -112,10 +117,21 @@ export class QueueRequestService {
         let reservationId: string | undefined;
         if (input.webGuestQuota && input.webGuestQuota.limit > 0) {
             const { limit, periodMinutes } = input.webGuestQuota;
-            const reservation = await this.guestQuota.reserve(room.id, actor.userRef, limit, periodMinutes).catch(() => {
-                throw new ServiceUnavailableException('Guest request quota is temporarily unavailable');
-            });
-            if (!reservation.allowed) throw new HttpException({ status: 'guest-request-limit', retryAt: reservation.retryAt }, HttpStatus.TOO_MANY_REQUESTS);
+            const reservation = await this.guestQuota
+                .reserve(room.id, actor.userRef, limit, periodMinutes)
+                .catch(() => {
+                    throw new ServiceUnavailableException(
+                        'Guest request quota is temporarily unavailable',
+                    );
+                });
+            if (!reservation.allowed)
+                throw new HttpException(
+                    {
+                        status: 'guest-request-limit',
+                        retryAt: reservation.retryAt,
+                    },
+                    HttpStatus.TOO_MANY_REQUESTS,
+                );
             reservationId = reservation.reservationId;
         }
 
@@ -157,7 +173,11 @@ export class QueueRequestService {
             }
         } catch (error) {
             if (reservationId) {
-                await this.guestQuota.release(room.id, actor.userRef, reservationId).catch((cause: unknown) => console.error('Guest quota release failed', cause));
+                await this.guestQuota
+                    .release(room.id, actor.userRef, reservationId)
+                    .catch((cause: unknown) =>
+                        console.error('Guest quota release failed', cause),
+                    );
             }
             if (requestId) {
                 await this.analyticsService

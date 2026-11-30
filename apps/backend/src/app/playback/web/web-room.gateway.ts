@@ -64,23 +64,40 @@ export class WebRoomGateway
         };
         this.unwatch = this.player.watchRoomChanges(refreshRoom);
         this.unwatchInvites = this.access.watchInvites(refreshRoom);
-        this.unwatchClocks = this.player.watchPlaybackClocks((roomId, clock) => {
-            for (const [socket, observer] of this.observers) {
-                if (observer.roomId === roomId && socket.connected && !observer.running) {
-                    socket.emit('room:playback-clock', clock);
-                }
-            }
-        });
-        this.unwatchRefusals = this.player.watchQueueRefusals((roomId, userRef, title) => {
-            for (const [socket, observer] of this.observers) {
-                if (observer.roomId !== roomId) continue;
-                void this.access.authenticate(observer.token).then(({ room, actor }) => {
-                    if (socket.connected && room.id === roomId && actor.userRef === userRef) {
-                        socket.emit('room:request-unavailable', { title });
+        this.unwatchClocks = this.player.watchPlaybackClocks(
+            (roomId, clock) => {
+                for (const [socket, observer] of this.observers) {
+                    if (
+                        observer.roomId === roomId &&
+                        socket.connected &&
+                        !observer.running
+                    ) {
+                        socket.emit('room:playback-clock', clock);
                     }
-                }).catch(() => socket.disconnect());
-            }
-        });
+                }
+            },
+        );
+        this.unwatchRefusals = this.player.watchQueueRefusals(
+            (roomId, userRef, title) => {
+                for (const [socket, observer] of this.observers) {
+                    if (observer.roomId !== roomId) continue;
+                    void this.access
+                        .authenticate(observer.token)
+                        .then(({ room, actor }) => {
+                            if (
+                                socket.connected &&
+                                room.id === roomId &&
+                                actor.userRef === userRef
+                            ) {
+                                socket.emit('room:request-unavailable', {
+                                    title,
+                                });
+                            }
+                        })
+                        .catch(() => socket.disconnect());
+                }
+            },
+        );
     }
 
     async handleConnection(socket: Socket) {
@@ -151,7 +168,15 @@ export class WebRoomGateway
             if (!socket.connected) return;
             if (revision !== observer.revision) continue;
             // Refresh the clock after auth; a sample may have arrived during the DB reads.
-            socket.emit('room:state', state.playbackClock ? { ...state, playbackClock: this.player.playbackClock(room.id) } : state);
+            socket.emit(
+                'room:state',
+                state.playbackClock
+                    ? {
+                          ...state,
+                          playbackClock: this.player.playbackClock(room.id),
+                      }
+                    : state,
+            );
             return;
         }
     }

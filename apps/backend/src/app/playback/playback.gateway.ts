@@ -26,7 +26,10 @@ import { from, map } from 'rxjs';
 import { requesterLabel } from './core/requester-display';
 import { randomUUID } from 'node:crypto';
 import { ENV } from 'src/config/env';
-import { validatePlaybackClock, type RoomPlaybackClock } from 'src/types/playback-clock';
+import {
+    validatePlaybackClock,
+    type RoomPlaybackClock,
+} from 'src/types/playback-clock';
 
 type PlayerSession = { roomId: string; fingerprint: string };
 
@@ -167,7 +170,9 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         string,
         {
             socketId: string;
-            snapshot: NonNullable<ReturnType<typeof validatePlayerState>> | null;
+            snapshot: NonNullable<
+                ReturnType<typeof validatePlayerState>
+            > | null;
             syncedLyrics?: boolean;
             setClockEnabled?: (enabled: boolean) => void;
         }
@@ -177,7 +182,13 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         const snapshot = this.playerStates.get(roomId)?.snapshot;
         if (!snapshot) return null;
         const { state, volume, muted, mix, adPlaying } = snapshot;
-        return { state, volume, muted, ...(mix !== undefined ? { mix } : {}), ...(adPlaying !== undefined ? { adPlaying } : {}) };
+        return {
+            state,
+            volume,
+            muted,
+            ...(mix !== undefined ? { mix } : {}),
+            ...(adPlaying !== undefined ? { adPlaying } : {}),
+        };
     }
 
     private clearPlayerState(roomId: string, socketId: string) {
@@ -188,30 +199,44 @@ export class PlaybackGateway implements OnGatewayDisconnect {
     }
 
     private clockRevision = 0;
-    private readonly playbackClocks = new Map<string, {
-        update: RoomPlaybackClock;
-        generation: number;
-        trackId: string;
-        videoId: string;
-        album: string;
-    }>();
-    private readonly clockListeners = new Set<(roomId: string, clock: RoomPlaybackClock) => void>();
+    private readonly playbackClocks = new Map<
+        string,
+        {
+            update: RoomPlaybackClock;
+            generation: number;
+            trackId: string;
+            videoId: string;
+            album: string;
+        }
+    >();
+    private readonly clockListeners = new Set<
+        (roomId: string, clock: RoomPlaybackClock) => void
+    >();
 
-    watchPlaybackClocks(listener: (roomId: string, clock: RoomPlaybackClock) => void) {
+    watchPlaybackClocks(
+        listener: (roomId: string, clock: RoomPlaybackClock) => void,
+    ) {
         this.clockListeners.add(listener);
         return () => this.clockListeners.delete(listener);
     }
 
     playbackClock(roomId: string): RoomPlaybackClock {
         const clock = this.playbackClocks.get(roomId)?.update;
-        return { revision: this.clockRevision, track: null, sample: null, ...clock, sentAt: Date.now() };
+        return {
+            revision: this.clockRevision,
+            track: null,
+            sample: null,
+            ...clock,
+            sentAt: Date.now(),
+        };
     }
 
     setRoomLyrics(roomId: string, enabled: boolean) {
         const player = this.playerStates.get(roomId);
         if (!player || player.syncedLyrics === enabled) return;
         player.syncedLyrics = enabled;
-        if (!enabled && this.playbackClocks.delete(roomId)) this.clockRevision++;
+        if (!enabled && this.playbackClocks.delete(roomId))
+            this.clockRevision++;
         player.setClockEnabled?.(enabled);
     }
 
@@ -219,43 +244,85 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         const clock = this.playbackClocks.get(roomId);
         const sample = clock?.update.sample;
         const track = this.webTracks.get(roomId);
-        if (!clock || !sample || track?.videoId !== sample.videoId || Date.now() - sample.sampledAt > 20_000) return;
+        if (
+            !clock ||
+            !sample ||
+            track?.videoId !== sample.videoId ||
+            Date.now() - sample.sampledAt > 20_000
+        )
+            return;
         return {
-            videoId: track.videoId, trackId: sample.trackId,
-            title: track.title, artist: track.artist, album: clock.album,
+            videoId: track.videoId,
+            trackId: sample.trackId,
+            title: track.title,
+            artist: track.artist,
+            album: clock.album,
             duration: Math.round(sample.durationMs / 1000),
         };
     }
 
     @SubscribeMessage('playback-clock')
-    onPlaybackClock(@ConnectedSocket() socket: Socket, @MessageBody() data: unknown) {
+    onPlaybackClock(
+        @ConnectedSocket() socket: Socket,
+        @MessageBody() data: unknown,
+    ) {
         if (!ENV.WEB_ROOMS.enabled || !data || typeof data !== 'object') return;
         const { roomId, clock } = data as Record<string, unknown>;
-        const player = typeof roomId === 'string' ? this.playerStates.get(roomId) : undefined;
-        if (typeof roomId !== 'string' || !socket.connected ||
-            this.getSession(socket)?.roomId !== roomId || !socket.rooms.has(roomId) ||
-            player?.socketId !== socket.id || !player.syncedLyrics) return;
+        const player =
+            typeof roomId === 'string'
+                ? this.playerStates.get(roomId)
+                : undefined;
+        if (
+            typeof roomId !== 'string' ||
+            !socket.connected ||
+            this.getSession(socket)?.roomId !== roomId ||
+            !socket.rooms.has(roomId) ||
+            player?.socketId !== socket.id ||
+            !player.syncedLyrics
+        )
+            return;
 
         const previous = this.playbackClocks.get(roomId);
         if (clock === null) {
             if (!previous?.update.sample) return;
-            previous.update = { ...previous.update, revision: ++this.clockRevision, sentAt: Date.now(), sample: null };
-            for (const listener of this.clockListeners) listener(roomId, previous.update);
+            previous.update = {
+                ...previous.update,
+                revision: ++this.clockRevision,
+                sentAt: Date.now(),
+                sample: null,
+            };
+            for (const listener of this.clockListeners)
+                listener(roomId, previous.update);
             return;
         }
         const next = validatePlaybackClock(clock);
-        if (!next || (previous && (next.generation < previous.generation ||
-            (next.generation === previous.generation && next.videoId !== previous.videoId)))) return;
+        if (
+            !next ||
+            (previous &&
+                (next.generation < previous.generation ||
+                    (next.generation === previous.generation &&
+                        next.videoId !== previous.videoId)))
+        )
+            return;
         const { generation, album, ...sample } = next;
-        const sameTrack = previous?.generation === generation && previous.videoId === sample.videoId;
+        const sameTrack =
+            previous?.generation === generation &&
+            previous.videoId === sample.videoId;
         const trackId = sameTrack ? previous.trackId : randomUUID();
         const now = Date.now();
         const update = {
-            revision: ++this.clockRevision, sentAt: now,
+            revision: ++this.clockRevision,
+            sentAt: now,
             track: { videoId: sample.videoId, trackId },
             sample: { ...sample, sampledAt: now, trackId },
         };
-        this.playbackClocks.set(roomId, { update, generation, trackId, videoId: sample.videoId, album: album || (sameTrack ? previous.album : '') });
+        this.playbackClocks.set(roomId, {
+            update,
+            generation,
+            trackId,
+            videoId: sample.videoId,
+            album: album || (sameTrack ? previous.album : ''),
+        });
         for (const listener of this.clockListeners) listener(roomId, update);
     }
 
@@ -297,9 +364,13 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         return this.trackEpochs.get(roomId);
     }
 
-    private readonly queueRefusals = new Set<(roomId: string, userRef: string, title: string) => void>();
+    private readonly queueRefusals = new Set<
+        (roomId: string, userRef: string, title: string) => void
+    >();
 
-    watchQueueRefusals(listener: (roomId: string, userRef: string, title: string) => void) {
+    watchQueueRefusals(
+        listener: (roomId: string, userRef: string, title: string) => void,
+    ) {
         this.queueRefusals.add(listener);
         return () => this.queueRefusals.delete(listener);
     }
@@ -425,8 +496,11 @@ export class PlaybackGateway implements OnGatewayDisconnect {
             const existing = await this.wss.in(room.id).fetchSockets();
             for (const other of existing) {
                 const session = this.getSession(other);
-                if (other.id !== socket.id && session?.fingerprint === data.fingerprint) {
-                    await other.leave(room.id);
+                if (
+                    other.id !== socket.id &&
+                    session?.fingerprint === data.fingerprint
+                ) {
+                    other.leave(room.id);
                 }
             }
             await socket.join(room.id);
@@ -436,23 +510,42 @@ export class PlaybackGateway implements OnGatewayDisconnect {
                 roomId: room.id,
                 fingerprint: data.fingerprint,
             });
-            const player: NonNullable<ReturnType<typeof this.playerStates.get>> = {
+            const player: NonNullable<
+                ReturnType<typeof this.playerStates.get>
+            > = {
                 socketId: socket.id,
                 snapshot: null,
             };
             this.playerStates.set(room.id, player);
             if (this.playbackClocks.delete(room.id)) this.clockRevision++;
             if (ENV.WEB_ROOMS.enabled) {
-                const feature = await this.playbackService.getRoomFeature(room.id);
+                const feature = await this.playbackService.getRoomFeature(
+                    room.id,
+                );
                 player.syncedLyrics ??= feature?.syncedLyrics === true;
             }
 
             // emit join with queue only to the joining socket
             const queues = await this.playbackService.getQueues(room.id);
-            socket.emit('joined', queues.map(({ id, roomId, url, title, createdAt, updatedAt }) => ({
-                id, roomId, url, title, createdAt, updatedAt,
-            })), { playerState: true, ...(player.syncedLyrics ? { playbackClock: true } : {}) });
-            player.setClockEnabled = (enabled) => socket.emit('playback-clock-enabled', enabled);
+            socket.emit(
+                'joined',
+                queues.map(
+                    ({ id, roomId, url, title, createdAt, updatedAt }) => ({
+                        id,
+                        roomId,
+                        url,
+                        title,
+                        createdAt,
+                        updatedAt,
+                    }),
+                ),
+                {
+                    playerState: true,
+                    ...(player.syncedLyrics ? { playbackClock: true } : {}),
+                },
+            );
+            player.setClockEnabled = (enabled) =>
+                socket.emit('playback-clock-enabled', enabled);
             this.roomChanged(room.id);
 
             console.log('player joined', data.id);
@@ -663,7 +756,12 @@ export class PlaybackGateway implements OnGatewayDisconnect {
             report.roomId,
             session.fingerprint,
         );
-        if (!device || this.getSession(socket) !== session || !socket.rooms.has(report.roomId)) return;
+        if (
+            !device ||
+            this.getSession(socket) !== session ||
+            !socket.rooms.has(report.roomId)
+        )
+            return;
 
         if (this.webChanges.size) {
             const current = this.webTracks.get(report.roomId);
@@ -745,13 +843,18 @@ export class PlaybackGateway implements OnGatewayDisconnect {
                 volume: next.volume,
             });
         }
-        if (previous.muted !== null && next.muted !== null && previous.muted !== next.muted) {
+        if (
+            previous.muted !== null &&
+            next.muted !== null &&
+            previous.muted !== next.muted
+        ) {
             messages.push({ type: 'mute-changed', muted: next.muted });
         }
         if (!messages.length) return;
 
         const room = await this.playbackService.getRoom(next.roomId);
-        if (!room?.chatId || this.playerStates.get(next.roomId) !== current) return;
+        if (!room?.chatId || this.playerStates.get(next.roomId) !== current)
+            return;
         for (const message of messages) {
             await this.telegramNotifier.sendPlaybackNotification(
                 room.chatId,
@@ -782,20 +885,48 @@ export class PlaybackGateway implements OnGatewayDisconnect {
             if (!session || session.roomId !== data.roomId) return;
             if (!socket.rooms?.has(data.roomId)) return;
             if (data.requestId !== undefined) {
-                if (typeof data.requestId !== 'string' || !/^[\w-]{1,128}$/.test(data.requestId) ||
-                    typeof data.videoId !== 'string' || !/^[\w-]{11}$/.test(data.videoId)) return;
-                if (!(await this.playbackService.removeQueueRequest(data.roomId, data.videoId, data.requestId))) return;
+                if (
+                    typeof data.requestId !== 'string' ||
+                    !/^[\w-]{1,128}$/.test(data.requestId) ||
+                    typeof data.videoId !== 'string' ||
+                    !/^[\w-]{11}$/.test(data.videoId)
+                )
+                    return;
+                if (
+                    !(await this.playbackService.removeQueueRequest(
+                        data.roomId,
+                        data.videoId,
+                        data.requestId,
+                    ))
+                )
+                    return;
                 this.roomChanged(data.roomId);
                 try {
-                    const request = await this.analyticsService.findRequestOwner(data.roomId, data.videoId, data.requestId);
+                    const request =
+                        await this.analyticsService.findRequestOwner(
+                            data.roomId,
+                            data.videoId,
+                            data.requestId,
+                        );
                     if (request?.requesterId) {
-                        for (const listener of this.queueRefusals) listener(data.roomId, request.requesterId, request.title);
+                        for (const listener of this.queueRefusals)
+                            listener(
+                                data.roomId,
+                                request.requesterId,
+                                request.title,
+                            );
                     }
                 } catch (error) {
-                    console.error('Could not identify refused queue requester', error);
+                    console.error(
+                        'Could not identify refused queue requester',
+                        error,
+                    );
                 }
             } else {
-                await this.playbackService.removeQueue(data.roomId, data.videoId);
+                await this.playbackService.removeQueue(
+                    data.roomId,
+                    data.videoId,
+                );
                 this.roomChanged(data.roomId);
             }
         }

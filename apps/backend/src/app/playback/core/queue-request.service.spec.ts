@@ -74,7 +74,12 @@ function build(
         remaining: jest.fn().mockResolvedValue(null),
         record: jest.fn(),
     };
-    const guestQuota = { reserve: jest.fn().mockResolvedValue({ allowed: true, reservationId: 'reservation' }), release: jest.fn().mockResolvedValue(undefined) };
+    const guestQuota = {
+        reserve: jest
+            .fn()
+            .mockResolvedValue({ allowed: true, reservationId: 'reservation' }),
+        release: jest.fn().mockResolvedValue(undefined),
+    };
     const service = new QueueRequestService(
         playback as any,
         analytics as any,
@@ -89,21 +94,49 @@ function build(
         actor: makeActor('7', admin),
         loadSong: jest.fn().mockResolvedValue(loaded),
     };
-    return { service, playback, analytics, gateway, quota, guestQuota, room, input };
+    return {
+        service,
+        playback,
+        analytics,
+        gateway,
+        quota,
+        guestQuota,
+        room,
+        input,
+    };
 }
 
 it('does not insert when the guest request allowance is exhausted', async () => {
     const { service, playback, input, guestQuota } = build();
     guestQuota.reserve.mockResolvedValue({ allowed: false, retryAt: 1234 });
-    await expect(service.request({ ...input, position: 'end', webGuestQuota: { limit: 3, periodMinutes: 10 } })).rejects.toMatchObject({ status: 429, response: { status: 'guest-request-limit', retryAt: 1234 } });
+    await expect(
+        service.request({
+            ...input,
+            position: 'end',
+            webGuestQuota: { limit: 3, periodMinutes: 10 },
+        }),
+    ).rejects.toMatchObject({
+        status: 429,
+        response: { status: 'guest-request-limit', retryAt: 1234 },
+    });
     expect(playback.addToQueue).not.toHaveBeenCalled();
 });
 
 it('releases a guest reservation if inserting the track fails', async () => {
     const { service, playback, input, guestQuota } = build();
     playback.addToQueue.mockRejectedValueOnce(new Error('insert failed'));
-    await expect(service.request({ ...input, position: 'end', webGuestQuota: { limit: 3, periodMinutes: 10 } })).rejects.toThrow('insert failed');
-    expect(guestQuota.release).toHaveBeenCalledWith('room', input.actor.userRef, 'reservation');
+    await expect(
+        service.request({
+            ...input,
+            position: 'end',
+            webGuestQuota: { limit: 3, periodMinutes: 10 },
+        }),
+    ).rejects.toThrow('insert failed');
+    expect(guestQuota.release).toHaveBeenCalledWith(
+        'room',
+        input.actor.userRef,
+        'reservation',
+    );
 });
 
 describe('describeSongPlain', () => {
@@ -297,7 +330,13 @@ describe('QueueRequestService.request', () => {
         const result = await service.request({ ...input, position: 'next' });
 
         expect(result.status).toBe('added');
-        expect(playback.addPlayNext).toHaveBeenCalledWith('room', 'vid', expect.any(String), 'request-id', 'Ana');
+        expect(playback.addPlayNext).toHaveBeenCalledWith(
+            'room',
+            'vid',
+            expect.any(String),
+            'request-id',
+            'Ana',
+        );
         expect(analytics.recordRequest).toHaveBeenCalledWith(
             expect.objectContaining({ source: 'play_next', requesterId: '7' }),
         );

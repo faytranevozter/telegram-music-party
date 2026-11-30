@@ -53,13 +53,17 @@ describe('guest request quota', () => {
     it('never limits Telegram users', async () => {
         const { service, request } = setup('-100', limited);
         await service.request('room', actor('telegram'), 'sel', 'end');
-        expect(request.mock.calls[0][0].webGuestQuota).toBeUndefined();
+        expect(request).toHaveBeenCalledWith(
+            expect.objectContaining({ webGuestQuota: undefined }),
+        );
     });
 
     it('never limits admins or hosts', async () => {
         const { service, request } = setup(null, limited);
         await service.request('room', actor('web', true), 'sel', 'end');
-        expect(request.mock.calls[0][0].webGuestQuota).toBeUndefined();
+        expect(request).toHaveBeenCalledWith(
+            expect.objectContaining({ webGuestQuota: undefined }),
+        );
     });
 
     it('applies no quota when the limit is 0', async () => {
@@ -68,6 +72,8 @@ describe('guest request quota', () => {
             guestRequestPeriodMinutes: 10,
         });
         await service.request('room', actor('web'), 'sel', 'end');
-        expect(request.mock.calls[0][0].webGuestQuota).toBeUndefined();
+        expect(request).toHaveBeenCalledWith(
+            expect.objectContaining({ webGuestQuota: undefined }),
+        );
     });
 });

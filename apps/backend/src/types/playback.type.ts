@@ -46,7 +46,9 @@ export function validatePlayerQueue(value: unknown): PlayerQueueResult {
             title: item.title,
             artist: item.artist,
             current: item.current,
-            ...(typeof item.durationSeconds === 'number' && Number.isSafeInteger(item.durationSeconds) && item.durationSeconds > 0
+            ...(typeof item.durationSeconds === 'number' &&
+            Number.isSafeInteger(item.durationSeconds) &&
+            item.durationSeconds > 0
                 ? { durationSeconds: item.durationSeconds }
                 : {}),
         });
@@ -87,7 +89,12 @@ export function validateAutoplayResult(value: unknown): AutoplayResult {
 
 export type PlaybackNotification =
     | { type: 'queue-empty' }
-    | { type: 'now-playing'; song: string; artist: string; requesterLabel?: string }
+    | {
+          type: 'now-playing';
+          song: string;
+          artist: string;
+          requesterLabel?: string;
+      }
     | { type: 'paused'; song: string; artist: string }
     | { type: 'resumed'; song: string; artist: string }
     | {
@@ -98,7 +105,12 @@ export type PlaybackNotification =
     | { type: 'mute-changed'; muted: boolean }
     | { type: 'lyrics'; text: string | null }
     /** The player refused a requested track, usually by region restriction. */
-    | { type: 'queue-unavailable'; song: string; videoId: string; requestId?: string };
+    | {
+          type: 'queue-unavailable';
+          song: string;
+          videoId: string;
+          requestId?: string;
+      };
 
 export type PlaybackNotificationPayload = PlaybackNotification & {
     roomId: string;
@@ -114,8 +126,17 @@ export type PlayerState = {
 
 export function validatePlayerState(data: unknown) {
     if (!data || typeof data !== 'object') return null;
-    const { roomId, state, videoId, song, artist, volume, muted, mix, adPlaying } =
-        data as Record<string, unknown>;
+    const {
+        roomId,
+        state,
+        videoId,
+        song,
+        artist,
+        volume,
+        muted,
+        mix,
+        adPlaying,
+    } = data as Record<string, unknown>;
     if (
         typeof roomId !== 'string' ||
         !roomId ||

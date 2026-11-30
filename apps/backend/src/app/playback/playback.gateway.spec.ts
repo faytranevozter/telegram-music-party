@@ -219,7 +219,9 @@ describe('PlaybackGateway room admission', () => {
         };
         service = {
             getRoom: jest.fn().mockResolvedValue(room),
-            getRoomFeature: jest.fn().mockResolvedValue({ syncedLyrics: false }),
+            getRoomFeature: jest
+                .fn()
+                .mockResolvedValue({ syncedLyrics: false }),
             getRoomDevices: jest.fn().mockResolvedValue([]),
             getRoomDevice: jest.fn().mockResolvedValue(null),
             addDevice: jest.fn().mockResolvedValue(undefined),
@@ -282,12 +284,22 @@ describe('PlaybackGateway room admission', () => {
         await gateway.onPlayerState(player as never, paused);
         await gateway.onPlayerState(player as never, paused);
         await gateway.onPlayerState(player as never, {
-            ...playing, volume: 70, muted: true,
+            ...playing,
+            volume: 70,
+            muted: true,
         });
         expect(notifier.sendPlaybackNotification.mock.calls).toEqual([
             ['chat', null, { type: 'paused', song: 'Title', artist: 'Artist' }],
-            ['chat', null, { type: 'resumed', song: 'Title', artist: 'Artist' }],
-            ['chat', null, { type: 'volume-changed', direction: 'increased', volume: 70 }],
+            [
+                'chat',
+                null,
+                { type: 'resumed', song: 'Title', artist: 'Artist' },
+            ],
+            [
+                'chat',
+                null,
+                { type: 'volume-changed', direction: 'increased', volume: 70 },
+            ],
             ['chat', null, { type: 'mute-changed', muted: true }],
         ]);
         expect(changed).toHaveBeenCalledTimes(3);
@@ -295,44 +307,84 @@ describe('PlaybackGateway room admission', () => {
 
     it('publishes playlist mode changes even if playback stays the same', async () => {
         const player = await admitPlayer();
-        await gateway.onPlayerState(player as never, { ...playing, mix: false });
+        await gateway.onPlayerState(player as never, {
+            ...playing,
+            mix: false,
+        });
         const changed = jest.fn();
         gateway.watchRoomChanges(changed);
         await gateway.onPlayerState(player as never, { ...playing, mix: true });
         expect(gateway.currentPlayerState('room')?.mix).toBe(true);
-        await gateway.onPlayerState(player as never, { ...playing, mix: false });
+        await gateway.onPlayerState(player as never, {
+            ...playing,
+            mix: false,
+        });
         expect(gateway.currentPlayerState('room')?.mix).toBe(false);
         expect(changed).toHaveBeenCalledTimes(2);
     });
 
     it('publishes only admitted playback clocks and separates same-track replays', async () => {
         const webRooms = ENV.WEB_ROOMS;
-        ENV.WEB_ROOMS = { enabled: true, origin: 'https://example.test', secret: Buffer.alloc(32) };
+        ENV.WEB_ROOMS = {
+            enabled: true,
+            origin: 'https://example.test',
+            secret: Buffer.alloc(32),
+        };
         try {
             const player = await admitPlayer();
             const changed = jest.fn();
             const published = jest.fn();
             gateway.watchRoomChanges(changed);
             gateway.watchPlaybackClocks(published);
-            const clock = { videoId: 'abcdefghijk', generation: 1, positionMs: 1000, durationMs: 90000, rate: 1, advancing: true };
+            const clock = {
+                videoId: 'abcdefghijk',
+                generation: 1,
+                positionMs: 1000,
+                durationMs: 90000,
+                rate: 1,
+                advancing: true,
+            };
             gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
             expect(published).not.toHaveBeenCalled();
             gateway.setRoomLyrics('room', true);
-            expect(player.emit).toHaveBeenCalledWith('playback-clock-enabled', true);
-            gateway.onPlaybackClock({ ...player, id: 'other' } as never, { roomId: 'room', clock });
-            gateway.onPlaybackClock(player as never, { roomId: 'room', clock: { ...clock, positionMs: NaN } });
+            expect(player.emit).toHaveBeenCalledWith(
+                'playback-clock-enabled',
+                true,
+            );
+            gateway.onPlaybackClock({ ...player, id: 'other' } as never, {
+                roomId: 'room',
+                clock,
+            });
+            gateway.onPlaybackClock(player as never, {
+                roomId: 'room',
+                clock: { ...clock, positionMs: NaN },
+            });
             expect(published).not.toHaveBeenCalled();
             gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
             const first = gateway.playbackClock('room').sample?.trackId;
             expect(first).toBeDefined();
-            gateway.onPlaybackClock(player as never, { roomId: 'room', clock: null });
-            expect(gateway.playbackClock('room')).toMatchObject({ track: { trackId: first }, sample: null });
-            gateway.onPlaybackClock(player as never, { roomId: 'room', clock: { ...clock, generation: 2 } });
-            expect(gateway.playbackClock('room').sample?.trackId).not.toBe(first);
+            gateway.onPlaybackClock(player as never, {
+                roomId: 'room',
+                clock: null,
+            });
+            expect(gateway.playbackClock('room')).toMatchObject({
+                track: { trackId: first },
+                sample: null,
+            });
+            gateway.onPlaybackClock(player as never, {
+                roomId: 'room',
+                clock: { ...clock, generation: 2 },
+            });
+            expect(gateway.playbackClock('room').sample?.trackId).not.toBe(
+                first,
+            );
             gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
             expect(published).toHaveBeenCalledTimes(3);
             gateway.setRoomLyrics('room', false);
-            expect(player.emit).toHaveBeenCalledWith('playback-clock-enabled', false);
+            expect(player.emit).toHaveBeenCalledWith(
+                'playback-clock-enabled',
+                false,
+            );
             expect(gateway.playbackClock('room').sample).toBeNull();
             expect(changed).not.toHaveBeenCalled();
             expect(notifier.sendPlaybackNotification).not.toHaveBeenCalled();
@@ -345,10 +397,14 @@ describe('PlaybackGateway room admission', () => {
         const player = await admitPlayer();
         await gateway.onPlayerState(player as never, playing);
         await gateway.onPlayerState(player as never, {
-            ...playing, state: 'paused', videoId: 'abcdefghijk',
+            ...playing,
+            state: 'paused',
+            videoId: 'abcdefghijk',
         });
         await gateway.onPlayerState(player as never, {
-            ...playing, state: 'standby', videoId: null,
+            ...playing,
+            state: 'standby',
+            videoId: null,
         });
         await gateway.onPlayerState(player as never, playing);
         expect(notifier.sendPlaybackNotification).not.toHaveBeenCalled();
@@ -356,9 +412,18 @@ describe('PlaybackGateway room admission', () => {
 
     it('ignores invalid reports and reports from other or disconnected sockets', async () => {
         const player = await admitPlayer();
-        await gateway.onPlayerState(player as never, { ...playing, volume: 101 });
-        await gateway.onPlayerState(player as never, { ...playing, roomId: 'other' });
-        await gateway.onPlayerState({ ...player, id: 'other' } as never, playing);
+        await gateway.onPlayerState(player as never, {
+            ...playing,
+            volume: 101,
+        });
+        await gateway.onPlayerState(player as never, {
+            ...playing,
+            roomId: 'other',
+        });
+        await gateway.onPlayerState(
+            { ...player, id: 'other' } as never,
+            playing,
+        );
         expect(gateway.currentPlayerState('room')).toBeNull();
 
         await gateway.onPlayerState(player as never, playing);
@@ -378,7 +443,8 @@ describe('PlaybackGateway room admission', () => {
             fingerprint: 'mine',
         });
         await gateway.onPlayerState(replacement as never, {
-            ...playing, state: 'paused',
+            ...playing,
+            state: 'paused',
         });
         await gateway.handleDisconnect(first as never);
         expect(gateway.currentPlayerState('room')?.state).toBe('paused');
@@ -388,15 +454,35 @@ describe('PlaybackGateway room admission', () => {
     it('removes the old socket before admitting a same-device replacement', async () => {
         const first = await admitPlayer();
         const sockets = new Map([[first.id, first]]);
-        first.leave.mockImplementation(() => { sockets.delete(first.id); });
-        gateway.wss = { in: () => ({ fetchSockets: () => Promise.resolve([...sockets.values()]) }) } as unknown as Server;
-        const replacement = Object.assign(makeSocket('replacement'), { connected: true, rooms: new Set(['room']) });
-        replacement.join.mockImplementation(() => { sockets.set(replacement.id, replacement); });
-        await gateway.onJoin(replacement as never, { id: 'room', browser: 'Chrome', fingerprint: 'mine' });
-        service.getRoomDevice.mockResolvedValue({ fingerprint: 'mine', name: 'Chrome' });
+        first.leave.mockImplementation(() => {
+            sockets.delete(first.id);
+        });
+        gateway.wss = {
+            in: () => ({
+                fetchSockets: () => Promise.resolve([...sockets.values()]),
+            }),
+        } as unknown as Server;
+        const replacement = Object.assign(makeSocket('replacement'), {
+            connected: true,
+            rooms: new Set(['room']),
+        });
+        replacement.join.mockImplementation(() => {
+            sockets.set(replacement.id, replacement);
+        });
+        await gateway.onJoin(replacement as never, {
+            id: 'room',
+            browser: 'Chrome',
+            fingerprint: 'mine',
+        });
+        service.getRoomDevice.mockResolvedValue({
+            fingerprint: 'mine',
+            name: 'Chrome',
+        });
         expect(first.leave).toHaveBeenCalledWith('room');
         expect(await gateway.playerOnline('room')).toBe(true);
-        expect(replacement.emit).toHaveBeenCalledWith('joined', [], { playerState: true });
+        expect(replacement.emit).toHaveBeenCalledWith('joined', [], {
+            playerState: true,
+        });
     });
 
     it('rejects a join when a different device already occupies the room', async () => {
@@ -419,8 +505,17 @@ describe('PlaybackGateway room admission', () => {
     });
 
     it('allows the same fingerprint to reconnect', async () => {
-        const queueRow = { id: 'request', roomId: 'room', url: 'video', title: 'Track', createdAt: new Date(), updatedAt: new Date() };
-        service.getQueues.mockResolvedValue([{ ...queueRow, requesterDisplayName: 'Alex' }]);
+        const queueRow = {
+            id: 'request',
+            roomId: 'room',
+            url: 'video',
+            title: 'Track',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        };
+        service.getQueues.mockResolvedValue([
+            { ...queueRow, requesterDisplayName: 'Alex' },
+        ]);
         service.getRoomDevices.mockResolvedValue([
             { id: 'd1', name: 'Mine', fingerprint: 'mine' },
         ]);
@@ -437,7 +532,9 @@ describe('PlaybackGateway room admission', () => {
             fingerprint: 'mine',
         });
 
-        expect(socket.emit).toHaveBeenCalledWith('joined', [queueRow], { playerState: true });
+        expect(socket.emit).toHaveBeenCalledWith('joined', [queueRow], {
+            playerState: true,
+        });
         expect(socket.join).toHaveBeenCalledWith('room');
         expect(service.addDevice).not.toHaveBeenCalled();
     });
@@ -457,7 +554,9 @@ describe('PlaybackGateway room admission', () => {
             'Chrome',
         );
         expect(socket.join).toHaveBeenCalledWith('room');
-        expect(socket.emit).toHaveBeenCalledWith('joined', [], { playerState: true });
+        expect(socket.emit).toHaveBeenCalledWith('joined', [], {
+            playerState: true,
+        });
         expect(socket.data.session).toEqual({
             roomId: 'room',
             fingerprint: 'mine',
@@ -495,7 +594,9 @@ describe('PlaybackGateway room admission', () => {
         });
 
         expect(notifier.sendMessage).not.toHaveBeenCalled();
-        expect(socket.emit).toHaveBeenCalledWith('joined', [], { playerState: true });
+        expect(socket.emit).toHaveBeenCalledWith('joined', [], {
+            playerState: true,
+        });
     });
 
     it('frees the room when the owning socket disconnects', async () => {
@@ -710,7 +811,11 @@ describe('PlaybackGateway song starts', () => {
     });
 
     it('labels the Telegram now-playing message with the stored requester', async () => {
-        getRoom.mockResolvedValue({ id: 'room-id', chatId: 'chat', threadId: null });
+        getRoom.mockResolvedValue({
+            id: 'room-id',
+            chatId: 'chat',
+            threadId: null,
+        });
         findQueueRequest.mockResolvedValue({ requesterDisplayName: 'Alex' });
         // The extension sends both events back to back; the notification must
         // wait for the start to capture the requester.
@@ -721,7 +826,11 @@ describe('PlaybackGateway song starts', () => {
         await gateway.onPlaybackNotification(player(), nowPlaying());
         await started;
 
-        expect(findQueueRequest).toHaveBeenCalledWith('room-id', 'song', 'request-1');
+        expect(findQueueRequest).toHaveBeenCalledWith(
+            'room-id',
+            'song',
+            'request-1',
+        );
         expect(sendPlaybackNotification).toHaveBeenCalledWith('chat', null, {
             type: 'now-playing',
             song: 'Song',
@@ -731,11 +840,21 @@ describe('PlaybackGateway song starts', () => {
     });
 
     it('follows the room requester display mode and ignores client labels', async () => {
-        getRoom.mockResolvedValue({ id: 'room-id', chatId: 'chat', threadId: null });
+        getRoom.mockResolvedValue({
+            id: 'room-id',
+            chatId: 'chat',
+            threadId: null,
+        });
         getRoomFeature.mockResolvedValue({ requesterDisplay: 'hidden' });
         findQueueRequest.mockResolvedValue({ requesterDisplayName: 'Alex' });
-        await gateway.onStartedNewSong({ roomId: 'room-id', videoId: 'song' }, player());
-        await gateway.onPlaybackNotification(player(), { ...nowPlaying(), requesterLabel: 'Spoofed' });
+        await gateway.onStartedNewSong(
+            { roomId: 'room-id', videoId: 'song' },
+            player(),
+        );
+        await gateway.onPlaybackNotification(player(), {
+            ...nowPlaying(),
+            requesterLabel: 'Spoofed',
+        });
 
         expect(sendPlaybackNotification).toHaveBeenCalledWith('chat', null, {
             type: 'now-playing',
@@ -745,10 +864,22 @@ describe('PlaybackGateway song starts', () => {
     });
 
     it('forgets the requester when an unrequested track starts', async () => {
-        getRoom.mockResolvedValue({ id: 'room-id', chatId: 'chat', threadId: null });
-        findQueueRequest.mockResolvedValueOnce({ requesterDisplayName: 'Alex' });
-        await gateway.onStartedNewSong({ roomId: 'room-id', videoId: 'first' }, player());
-        await gateway.onStartedNewSong({ roomId: 'room-id', videoId: 'autoplay' }, player());
+        getRoom.mockResolvedValue({
+            id: 'room-id',
+            chatId: 'chat',
+            threadId: null,
+        });
+        findQueueRequest.mockResolvedValueOnce({
+            requesterDisplayName: 'Alex',
+        });
+        await gateway.onStartedNewSong(
+            { roomId: 'room-id', videoId: 'first' },
+            player(),
+        );
+        await gateway.onStartedNewSong(
+            { roomId: 'room-id', videoId: 'autoplay' },
+            player(),
+        );
         await gateway.onPlaybackNotification(player(), nowPlaying('Autoplay'));
 
         expect(sendPlaybackNotification).toHaveBeenCalledWith('chat', null, {
@@ -933,18 +1064,36 @@ describe('PlaybackGateway notifications', () => {
 
     it('notifies the stored requester once and never removes a newer request by video ID', async () => {
         getRoom.mockResolvedValue({ id: 'room-id', chatId: null });
-        removeQueueRequest.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-        findRequestOwner.mockResolvedValue({ requesterId: 'web:guest', title: 'Good Life' });
+        removeQueueRequest
+            .mockResolvedValueOnce(true)
+            .mockResolvedValueOnce(false);
+        findRequestOwner.mockResolvedValue({
+            requesterId: 'web:guest',
+            title: 'Good Life',
+        });
         const refused = jest.fn();
         gateway.watchQueueRefusals(refused);
-        const payload = { roomId: 'room-id', type: 'queue-unavailable' as const,
-            videoId: 'M2VSZYdDkKc', requestId: 'original-request', song: 'Untrusted label' };
+        const payload = {
+            roomId: 'room-id',
+            type: 'queue-unavailable' as const,
+            videoId: 'M2VSZYdDkKc',
+            requestId: 'original-request',
+            song: 'Untrusted label',
+        };
         await gateway.onPlaybackNotification(makeSocket() as never, payload);
         await gateway.onPlaybackNotification(makeSocket() as never, payload);
-        expect(removeQueueRequest).toHaveBeenCalledWith('room-id', 'M2VSZYdDkKc', 'original-request');
+        expect(removeQueueRequest).toHaveBeenCalledWith(
+            'room-id',
+            'M2VSZYdDkKc',
+            'original-request',
+        );
         expect(removeQueue).not.toHaveBeenCalled();
         expect(refused).toHaveBeenCalledTimes(1);
-        expect(refused).toHaveBeenCalledWith('room-id', 'web:guest', 'Good Life');
+        expect(refused).toHaveBeenCalledWith(
+            'room-id',
+            'web:guest',
+            'Good Life',
+        );
     });
 
     it('ignores refused tracks from a socket that is not the admitted device', async () => {

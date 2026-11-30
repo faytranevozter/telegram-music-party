@@ -38,7 +38,10 @@ suite('shared web room HTTP and observer contract', () => {
     let base: string;
     const roomId = randomUUID();
     const clients: Socket[] = [];
-    const telegramNotifications = jest.fn();
+    const telegramNotifications = jest.fn<
+        Promise<void>,
+        Parameters<TelegramNotifier['sendPlaybackNotification']>
+    >();
 
     beforeAll(async () => {
         if (!process.env.DATABASE_URL || !process.env.REDIS_URL)
@@ -55,7 +58,10 @@ suite('shared web room HTTP and observer contract', () => {
             .overrideProvider(YTMusicService)
             .useValue({ searchSongs: () => Promise.resolve([song]) })
             .overrideProvider(TelegramNotifier)
-            .useValue({ sendMessage: jest.fn(), sendPlaybackNotification: telegramNotifications })
+            .useValue({
+                sendMessage: jest.fn(),
+                sendPlaybackNotification: telegramNotifications,
+            })
             .compile();
         app = module.createNestApplication();
         await app.listen(0, '127.0.0.1');
@@ -142,8 +148,14 @@ suite('shared web room HTTP and observer contract', () => {
             (await route('room/control', { action: 'next' }, token)).status,
         ).toBe(403);
         expect((await route('room/setup', undefined, token)).status).toBe(403);
-        expect((await route('room/control', { action: 'volume-up' }, token)).status).toBe(403);
-        expect((await route('room/control', { action: 'volume-down' }, token)).status).toBe(403);
+        expect(
+            (await route('room/control', { action: 'volume-up' }, token))
+                .status,
+        ).toBe(403);
+        expect(
+            (await route('room/control', { action: 'volume-down' }, token))
+                .status,
+        ).toBe(403);
         const invalid = io(`${base}/web-room`, {
             auth: { token: 'invalid' },
             extraHeaders: { Origin: origin },
@@ -169,7 +181,11 @@ suite('shared web room HTTP and observer contract', () => {
             playerOnline: boolean;
             queue: unknown[];
             nowPlaying: { title: string } | null;
-            playerState: { state: string; volume: number; muted: boolean } | null;
+            playerState: {
+                state: string;
+                volume: number;
+                muted: boolean;
+            } | null;
         };
         const starting = event<State>(observer, 'room:state');
         observer.connect();
@@ -196,18 +212,44 @@ suite('shared web room HTTP and observer contract', () => {
         });
         await admitted;
         await online;
-        player.on('get-player-queue', (reply: (value: unknown) => void) => reply({
-            available: true,
-            items: [
-                { url: 'history', title: 'Earlier track', artist: '', current: false },
-                { url: 'current', title: 'Current track', artist: '', current: true },
-                { url: 'recommendation', title: 'Recommended track', artist: 'Artist', current: false },
-            ],
-        }));
+        player.on('get-player-queue', (reply: (value: unknown) => void) =>
+            reply({
+                available: true,
+                items: [
+                    {
+                        url: 'history',
+                        title: 'Earlier track',
+                        artist: '',
+                        current: false,
+                    },
+                    {
+                        url: 'current',
+                        title: 'Current track',
+                        artist: '',
+                        current: true,
+                    },
+                    {
+                        url: 'recommendation',
+                        title: 'Recommended track',
+                        artist: 'Artist',
+                        current: false,
+                    },
+                ],
+            }),
+        );
         expect((await route('room/autoplay')).status).toBe(401);
         const preview = await route('room/autoplay', undefined, token);
         expect(preview.status).toBe(200);
-        expect(await preview.json()).toEqual({ status: 'ok', tracks: [{ videoId: 'recommendation', title: 'Recommended track', artist: 'Artist' }] });
+        expect(await preview.json()).toEqual({
+            status: 'ok',
+            tracks: [
+                {
+                    videoId: 'recommendation',
+                    title: 'Recommended track',
+                    artist: 'Artist',
+                },
+            ],
+        });
         const search = await route(
             'room/search',
             { query: 'test song' },
@@ -249,10 +291,20 @@ suite('shared web room HTTP and observer contract', () => {
         await queued;
         expect(playerOnly).not.toHaveBeenCalled();
         const playback = app.get(PlaybackService);
-        const named = event<{ queue: { requesterLabel?: string }[] }>(observer, 'room:state', (state) => state.queue[0]?.requesterLabel === 'Guest');
+        const named = event<{ queue: { requesterLabel?: string }[] }>(
+            observer,
+            'room:state',
+            (state) => state.queue[0]?.requesterLabel === 'Guest',
+        );
         await playback.setFeature(roomId, 'requesterDisplay', 'name');
         app.get(PlaybackGateway).roomChanged(roomId);
-        expect((await named).queue).toEqual([{ videoId: song.videoId, title: expect.any(String), requesterLabel: 'Guest' }]);
+        expect((await named).queue).toEqual([
+            {
+                videoId: song.videoId,
+                title: expect.any(String) as unknown,
+                requesterLabel: 'Guest',
+            },
+        ]);
         const telegramRoom = await playback.getRoomByChatId(
             `test-${roomId}`,
             42,
@@ -328,16 +380,38 @@ suite('shared web room HTTP and observer contract', () => {
             listenedMs: 0,
         });
         await observedTrack;
-        const baseline = event<State>(observer, 'room:state', (state) => state.playerState?.state === 'playing');
-        const stateReport = { roomId, videoId: song.videoId, song: song.title, artist: 'Artist', muted: false };
-        player.emit('player-state', { ...stateReport, state: 'playing', volume: 25 });
-        expect(await baseline).toMatchObject({ playerState: { state: 'playing', volume: 25, muted: false } });
+        const baseline = event<State>(
+            observer,
+            'room:state',
+            (state) => state.playerState?.state === 'playing',
+        );
+        const stateReport = {
+            roomId,
+            videoId: song.videoId,
+            song: song.title,
+            artist: 'Artist',
+            muted: false,
+        };
+        player.emit('player-state', {
+            ...stateReport,
+            state: 'playing',
+            volume: 25,
+        });
+        expect(await baseline).toMatchObject({
+            playerState: { state: 'playing', volume: 25, muted: false },
+        });
         expect(telegramNotifications).not.toHaveBeenCalled();
 
-        expect(await (await route('room/lyrics', undefined, token)).json()).toEqual({ status: 'disabled' });
+        expect(
+            await (await route('room/lyrics', undefined, token)).json(),
+        ).toEqual({ status: 'disabled' });
         {
             const enabled = event(player, 'playback-clock-enabled');
-            const enabledState = event(observer, 'room:state', (state: { playbackClock?: unknown }) => !!state.playbackClock);
+            const enabledState = event(
+                observer,
+                'room:state',
+                (state: { playbackClock?: unknown }) => !!state.playbackClock,
+            );
             await playback.setFeature(roomId, 'syncedLyrics', true);
             app.get(PlaybackGateway).setRoomLyrics(roomId, true);
             app.get(PlaybackGateway).roomChanged(roomId);
@@ -345,102 +419,205 @@ suite('shared web room HTTP and observer contract', () => {
             await enabledState;
             const originalFetch = globalThis.fetch;
             const provider = jest.spyOn(globalThis, 'fetch');
-            const lyrics = '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="3s">Test line</p></div></body></tt>';
-            provider.mockImplementation((input, init) => String(input).startsWith('https://api.betterlyrics.org/')
-                ? Promise.resolve(Response.json({ ttml: lyrics }))
-                : originalFetch(input, init));
+            const lyrics =
+                '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="3s">Test line</p></div></body></tt>';
+            provider.mockImplementation((input, init) =>
+                (input instanceof Request
+                    ? input.url
+                    : input.toString()
+                ).startsWith('https://api.betterlyrics.org/')
+                    ? Promise.resolve(Response.json({ ttml: lyrics }))
+                    : originalFetch(input, init),
+            );
             try {
-                const update = event<{ sample: { trackId: string } }>(observer, 'room:playback-clock');
-                player.emit('playback-clock', { roomId, clock: { videoId: song.videoId, generation: 1, positionMs: 1100, durationMs: 60000, rate: 1, advancing: true } });
+                const update = event<{ sample: { trackId: string } }>(
+                    observer,
+                    'room:playback-clock',
+                );
+                player.emit('playback-clock', {
+                    roomId,
+                    clock: {
+                        videoId: song.videoId,
+                        generation: 1,
+                        positionMs: 1100,
+                        durationMs: 60000,
+                        rate: 1,
+                        advancing: true,
+                    },
+                });
                 const { sample } = await update;
                 const response = await route('room/lyrics', undefined, token);
                 expect(response.status).toBe(200);
-                expect(await response.json()).toMatchObject({ status: 'ok', videoId: song.videoId, trackId: sample.trackId, lines: [{ startMs: 1000, endMs: 3000, text: 'Test line' }] });
+                expect(await response.json()).toMatchObject({
+                    status: 'ok',
+                    videoId: song.videoId,
+                    trackId: sample.trackId,
+                    lines: [{ startMs: 1000, endMs: 3000, text: 'Test line' }],
+                });
                 expect((await route('room/lyrics')).status).toBe(401);
                 const disabled = event(player, 'playback-clock-enabled');
-                const disabledState = event(observer, 'room:state', (state: { playbackClock?: unknown }) => !state.playbackClock);
+                const disabledState = event(
+                    observer,
+                    'room:state',
+                    (state: { playbackClock?: unknown }) =>
+                        !state.playbackClock,
+                );
                 await playback.setFeature(roomId, 'syncedLyrics', false);
                 app.get(PlaybackGateway).setRoomLyrics(roomId, false);
                 app.get(PlaybackGateway).roomChanged(roomId);
                 expect(await disabled).toBe(false);
                 await disabledState;
-                expect(await (await route('room/lyrics', undefined, token)).json()).toEqual({ status: 'disabled' });
+                expect(
+                    await (await route('room/lyrics', undefined, token)).json(),
+                ).toEqual({ status: 'disabled' });
             } finally {
                 provider.mockRestore();
             }
         }
 
-        const paused = event<State>(observer, 'room:state', (state) => state.playerState?.state === 'paused');
-        player.emit('player-state', { ...stateReport, state: 'paused', volume: 70 });
-        expect(await paused).toMatchObject({ playerState: { state: 'paused', volume: 70, muted: false } });
-        expect(telegramNotifications.mock.calls.map((call) => call[2])).toEqual([
-            { type: 'paused', song: song.title, artist: 'Artist' },
-            { type: 'volume-changed', direction: 'increased', volume: 70 },
-        ]);
+        const paused = event<State>(
+            observer,
+            'room:state',
+            (state) => state.playerState?.state === 'paused',
+        );
+        player.emit('player-state', {
+            ...stateReport,
+            state: 'paused',
+            volume: 70,
+        });
+        expect(await paused).toMatchObject({
+            playerState: { state: 'paused', volume: 70, muted: false },
+        });
+        expect(telegramNotifications.mock.calls.map((call) => call[2])).toEqual(
+            [
+                { type: 'paused', song: song.title, artist: 'Artist' },
+                { type: 'volume-changed', direction: 'increased', volume: 70 },
+            ],
+        );
         const offline = event<State>(
             observer,
             'room:state',
             (state) => !state.playerOnline,
         );
         player.disconnect();
-        expect(await offline).toMatchObject({ nowPlaying: null, playerState: null });
+        expect(await offline).toMatchObject({
+            nowPlaying: null,
+            playerState: null,
+        });
         const disconnected = event(observer, 'disconnect');
         await access.setInvite(roomId, 'rotate');
         await disconnected;
         expect((await route('room', undefined, token)).status).toBe(401);
-        expect((await route('room/autoplay', undefined, token)).status).toBe(401);
+        expect((await route('room/autoplay', undefined, token)).status).toBe(
+            401,
+        );
     }, 15_000);
 
     it('reserves guest quota atomically and retains history across policy changes', async () => {
         const quota = app.get(GuestRequestQuotaService);
         const id = randomUUID();
-        const results = await Promise.all(Array.from({ length: 4 }, () => quota.reserve(id, 'guest', 3, 10)));
+        const results = await Promise.all(
+            Array.from({ length: 4 }, () => quota.reserve(id, 'guest', 3, 10)),
+        );
         const accepted = results.filter((result) => result.allowed);
         expect(accepted).toHaveLength(3);
         const denied = results.find((result) => !result.allowed)!;
         const lowered = await quota.reserve(id, 'guest', 1, 20);
         expect(lowered).toMatchObject({ allowed: false });
-        if (!lowered.allowed) expect(lowered.retryAt).toBeGreaterThanOrEqual(denied.retryAt + 600_000);
-        expect(await quota.reserve(id, 'fresh-session', 1, 10)).toMatchObject({ allowed: true });
-        expect(await quota.reserve(randomUUID(), 'guest', 1, 10)).toMatchObject({ allowed: true });
+        if (!lowered.allowed)
+            expect(lowered.retryAt).toBeGreaterThanOrEqual(
+                denied.retryAt + 600_000,
+            );
+        expect(await quota.reserve(id, 'fresh-session', 1, 10)).toMatchObject({
+            allowed: true,
+        });
+        expect(await quota.reserve(randomUUID(), 'guest', 1, 10)).toMatchObject(
+            { allowed: true },
+        );
         await quota.release(id, 'guest', accepted[0].reservationId);
-        expect(await quota.reserve(id, 'guest', 3, 10)).toMatchObject({ allowed: true });
+        expect(await quota.reserve(id, 'guest', 3, 10)).toMatchObject({
+            allowed: true,
+        });
     });
 
     it('enables both volume controls for a web host without changing guest permissions', async () => {
-        const created = await route('rooms', { name: 'Volume room', nickname: 'Host' });
+        const created = await route('rooms', {
+            name: 'Volume room',
+            nickname: 'Host',
+        });
         expect(created.status).toBe(201);
-        const { token: owner, roomId: id, shareCode } = (await created.json()) as { token: string; roomId: string; shareCode: string };
+        const {
+            token: owner,
+            roomId: id,
+            shareCode,
+        } = (await created.json()) as {
+            token: string;
+            roomId: string;
+            shareCode: string;
+        };
         const playback = app.get(PlaybackService);
-        const player = io(base, { transports: ['websocket'], autoConnect: false, reconnection: false });
-        const actions = [['volume-up', 'volumeUp'], ['volume-down', 'volumeDown']] as const;
+        const player = io(base, {
+            transports: ['websocket'],
+            autoConnect: false,
+            reconnection: false,
+        });
+        const actions = [
+            ['volume-up', 'volumeUp'],
+            ['volume-down', 'volumeDown'],
+        ] as const;
         const capabilities = async (token: string) => {
             const response = await route('room', undefined, token);
             expect(response.status).toBe(200);
-            return ((await response.json()) as { capabilities: { controls: string[] } }).capabilities.controls;
+            return (
+                (await response.json()) as {
+                    capabilities: { controls: string[] };
+                }
+            ).capabilities.controls;
         };
         try {
             await playback.setFeature(id, 'volumeCommand', false);
-            const joined = await route('rooms/join', { shareCode, nickname: 'Guest' });
+            const joined = await route('rooms/join', {
+                shareCode,
+                nickname: 'Guest',
+            });
             expect(joined.status).toBe(201);
             const { token: guest } = (await joined.json()) as { token: string };
-            expect((await route('room/settings', { syncedLyrics: true }, guest)).status).toBe(403);
-            expect(await (await route('room/settings', undefined, owner)).json()).toMatchObject({ syncedLyrics: false });
-            expect(await (await route('room/settings', { syncedLyrics: true }, owner)).json()).toMatchObject({ syncedLyrics: true });
-            expect(await (await route('room', undefined, guest)).json()).toHaveProperty('playbackClock');
+            expect(
+                (await route('room/settings', { syncedLyrics: true }, guest))
+                    .status,
+            ).toBe(403);
+            expect(
+                await (await route('room/settings', undefined, owner)).json(),
+            ).toMatchObject({ syncedLyrics: false });
+            expect(
+                await (
+                    await route('room/settings', { syncedLyrics: true }, owner)
+                ).json(),
+            ).toMatchObject({ syncedLyrics: true });
+            expect(
+                await (await route('room', undefined, guest)).json(),
+            ).toHaveProperty('playbackClock');
             const ownerControls = await capabilities(owner);
             const guestControls = await capabilities(guest);
             for (const [action] of actions) {
                 expect(ownerControls).toContain(action);
                 expect(guestControls).not.toContain(action);
-                expect((await route('room/control', { action }, guest)).status).toBe(403);
+                expect(
+                    (await route('room/control', { action }, guest)).status,
+                ).toBe(403);
                 const offline = await route('room/control', { action }, owner);
                 expect(offline.status).toBe(409);
-                expect(await offline.json()).toMatchObject({ status: 'player-offline' });
+                expect(await offline.json()).toMatchObject({
+                    status: 'player-offline',
+                });
             }
 
             const admitted = event(player, 'joined');
-            player.connect().emit('join', { id, fingerprint: 'volume-player', browser: 'Test' });
+            player.connect().emit('join', {
+                id,
+                fingerprint: 'volume-player',
+                browser: 'Test',
+            });
             await admitted;
             for (const [action, socketEvent] of actions) {
                 const [response] = await Promise.all([
@@ -451,7 +628,9 @@ suite('shared web room HTTP and observer contract', () => {
             }
 
             await playback.setFeature(id, 'volumeCommand', true);
-            expect(await capabilities(guest)).toEqual(expect.arrayContaining(['volume-up', 'volume-down']));
+            expect(await capabilities(guest)).toEqual(
+                expect.arrayContaining(['volume-up', 'volume-down']),
+            );
             for (const [action, socketEvent] of actions) {
                 const [response] = await Promise.all([
                     route('room/control', { action }, guest),
@@ -466,76 +645,278 @@ suite('shared web room HTTP and observer contract', () => {
     });
 
     it('publishes host settings changes to guests and enforces video search', async () => {
-        const created = await route('rooms', { name: 'Settings room', nickname: 'Host' });
-        const { token: owner, roomId: id, shareCode } = (await created.json()) as { token: string; roomId: string; shareCode: string };
+        const created = await route('rooms', {
+            name: 'Settings room',
+            nickname: 'Host',
+        });
+        const {
+            token: owner,
+            roomId: id,
+            shareCode,
+        } = (await created.json()) as {
+            token: string;
+            roomId: string;
+            shareCode: string;
+        };
         try {
-            const joined = await route('rooms/join', { shareCode, nickname: 'Guest' });
+            const joined = await route('rooms/join', {
+                shareCode,
+                nickname: 'Guest',
+            });
             const { token: guest } = (await joined.json()) as { token: string };
-            const ownerState = await (await route('room', undefined, owner)).json() as { capabilities: { controls: string[] } };
-            const guestState = await (await route('room', undefined, guest)).json() as { capabilities: { controls: string[] } };
-            expect(ownerState.capabilities.controls).toEqual(expect.arrayContaining(['next', 'previous']));
-            expect(guestState.capabilities.controls).not.toEqual(expect.arrayContaining(['next']));
-            expect(guestState.capabilities.controls).not.toEqual(expect.arrayContaining(['previous']));
+            const ownerState = (await (
+                await route('room', undefined, owner)
+            ).json()) as { capabilities: { controls: string[] } };
+            const guestState = (await (
+                await route('room', undefined, guest)
+            ).json()) as { capabilities: { controls: string[] } };
+            expect(ownerState.capabilities.controls).toEqual(
+                expect.arrayContaining(['next', 'previous']),
+            );
+            expect(guestState.capabilities.controls).not.toEqual(
+                expect.arrayContaining(['next']),
+            );
+            expect(guestState.capabilities.controls).not.toEqual(
+                expect.arrayContaining(['previous']),
+            );
             for (const action of ['next', 'previous']) {
-                expect((await route('room/control', { action }, guest)).status).toBe(403);
-                expect((await route('room/control', { action }, owner)).status).toBe(409);
+                expect(
+                    (await route('room/control', { action }, guest)).status,
+                ).toBe(403);
+                expect(
+                    (await route('room/control', { action }, owner)).status,
+                ).toBe(409);
             }
             const origin = ENV.WEB_ROOMS.enabled ? ENV.WEB_ROOMS.origin : '';
-            const observer = io(`${base}/web-room`, { auth: { token: guest }, extraHeaders: { Origin: origin }, autoConnect: false, transports: ['websocket'], reconnection: false });
+            const observer = io(`${base}/web-room`, {
+                auth: { token: guest },
+                extraHeaders: { Origin: origin },
+                autoConnect: false,
+                transports: ['websocket'],
+                reconnection: false,
+            });
             clients.push(observer);
             const initial = event(observer, 'room:state');
             observer.connect();
             await initial;
-            type State = { capabilities: { playNext: boolean; videoSearch: boolean } };
-            const enabled = event<State>(observer, 'room:state', (state) => state.capabilities.videoSearch && state.capabilities.playNext);
-            expect((await route('room/settings', { allowVideoSearch: true, playNextCommand: true }, owner)).status).toBe(201);
+            type State = {
+                capabilities: { playNext: boolean; videoSearch: boolean };
+            };
+            const enabled = event<State>(
+                observer,
+                'room:state',
+                (state) =>
+                    state.capabilities.videoSearch &&
+                    state.capabilities.playNext,
+            );
+            expect(
+                (
+                    await route(
+                        'room/settings',
+                        { allowVideoSearch: true, playNextCommand: true },
+                        owner,
+                    )
+                ).status,
+            ).toBe(201);
             expect(await enabled).not.toHaveProperty('settings');
-            const search = await route('room/search', { query: 'test song' }, guest);
-            const [selection] = (await search.json()) as { selectionId: string }[];
+            const search = await route(
+                'room/search',
+                { query: 'test song' },
+                guest,
+            );
+            const [selection] = (await search.json()) as {
+                selectionId: string;
+            }[];
             const playback = app.get(PlaybackService);
             await playback.addToQueue(id, 'existing', 'Existing');
             await playback.addVote(id, 'web:existing');
-            const disabled = event<State>(observer, 'room:state', (state) => !state.capabilities.videoSearch && !state.capabilities.playNext);
-            expect((await route('room/settings', { allowVideoSearch: false, playNextCommand: false, maxQueueSize: 1 }, owner)).status).toBe(201);
+            const disabled = event<State>(
+                observer,
+                'room:state',
+                (state) =>
+                    !state.capabilities.videoSearch &&
+                    !state.capabilities.playNext,
+            );
+            expect(
+                (
+                    await route(
+                        'room/settings',
+                        {
+                            allowVideoSearch: false,
+                            playNextCommand: false,
+                            maxQueueSize: 1,
+                        },
+                        owner,
+                    )
+                ).status,
+            ).toBe(201);
             await disabled;
-            expect((await route('room/search', { query: 'test song', type: 'video' }, guest)).status).toBe(403);
-            expect((await route('room/requests', { selectionId: selection.selectionId, position: 'next' }, guest)).status).toBe(403);
-            expect((await route('room/requests', { selectionId: selection.selectionId, position: 'end' }, guest)).status).toBe(409);
+            expect(
+                (
+                    await route(
+                        'room/search',
+                        { query: 'test song', type: 'video' },
+                        guest,
+                    )
+                ).status,
+            ).toBe(403);
+            expect(
+                (
+                    await route(
+                        'room/requests',
+                        {
+                            selectionId: selection.selectionId,
+                            position: 'next',
+                        },
+                        guest,
+                    )
+                ).status,
+            ).toBe(403);
+            expect(
+                (
+                    await route(
+                        'room/requests',
+                        { selectionId: selection.selectionId, position: 'end' },
+                        guest,
+                    )
+                ).status,
+            ).toBe(409);
             expect(await playback.getQueues(id)).toHaveLength(1);
             expect(await playback.countVotes(id)).toBe(1);
-            expect(await (await route('room/settings', undefined, owner)).json()).toMatchObject({ maxQueueSize: 1, playNextCommand: false, allowVideoSearch: false });
-            expect((await route('room/settings', undefined, guest)).status).toBe(403);
-            const reenabled = event<State>(observer, 'room:state', (state) => state.capabilities.videoSearch && state.capabilities.playNext);
-            expect((await route('room/settings', { allowVideoSearch: true, playNextCommand: true }, owner)).status).toBe(201);
+            expect(
+                await (await route('room/settings', undefined, owner)).json(),
+            ).toMatchObject({
+                maxQueueSize: 1,
+                playNextCommand: false,
+                allowVideoSearch: false,
+            });
+            expect(
+                (await route('room/settings', undefined, guest)).status,
+            ).toBe(403);
+            const reenabled = event<State>(
+                observer,
+                'room:state',
+                (state) =>
+                    state.capabilities.videoSearch &&
+                    state.capabilities.playNext,
+            );
+            expect(
+                (
+                    await route(
+                        'room/settings',
+                        { allowVideoSearch: true, playNextCommand: true },
+                        owner,
+                    )
+                ).status,
+            ).toBe(201);
             await reenabled;
             await playback.removeQueue(id, 'existing');
-            expect((await route('room/settings', { dailyPlayNextLimit: 1 }, owner)).status).toBe(201);
-            expect((await route('room/requests', { selectionId: selection.selectionId, position: 'next' }, guest)).status).toBe(201);
-            expect((await route('room/settings', { requesterDisplay: 'name' }, guest)).status).toBe(403);
-            expect(await (await route('room/settings', undefined, owner)).json()).toMatchObject({ requesterDisplay: 'hidden' });
-            for (const [requesterDisplay, label] of [['name', 'Guest'], ['anonymous', 'Anonymous'], ['hidden', undefined]] as const) {
-                type QueueState = { queue: { videoId: string; requesterLabel?: string }[] };
-                const updated = event<QueueState>(observer, 'room:state', (state) => state.queue.some((track) => track.videoId === song.videoId && track.requesterLabel === label));
-                const saved = await route('room/settings', { requesterDisplay }, owner);
+            expect(
+                (await route('room/settings', { dailyPlayNextLimit: 1 }, owner))
+                    .status,
+            ).toBe(201);
+            expect(
+                (
+                    await route(
+                        'room/requests',
+                        {
+                            selectionId: selection.selectionId,
+                            position: 'next',
+                        },
+                        guest,
+                    )
+                ).status,
+            ).toBe(201);
+            expect(
+                (
+                    await route(
+                        'room/settings',
+                        { requesterDisplay: 'name' },
+                        guest,
+                    )
+                ).status,
+            ).toBe(403);
+            expect(
+                await (await route('room/settings', undefined, owner)).json(),
+            ).toMatchObject({ requesterDisplay: 'hidden' });
+            for (const [requesterDisplay, label] of [
+                ['name', 'Guest'],
+                ['anonymous', 'Anonymous'],
+                ['hidden', undefined],
+            ] as const) {
+                type QueueState = {
+                    queue: { videoId: string; requesterLabel?: string }[];
+                };
+                const updated = event<QueueState>(
+                    observer,
+                    'room:state',
+                    (state) =>
+                        state.queue.some(
+                            (track) =>
+                                track.videoId === song.videoId &&
+                                track.requesterLabel === label,
+                        ),
+                );
+                const saved = await route(
+                    'room/settings',
+                    { requesterDisplay },
+                    owner,
+                );
                 expect(saved.status).toBe(201);
-                const expectedQueue = [{ title: expect.any(String), videoId: song.videoId, ...(label ? { requesterLabel: label } : {}) }];
+                const expectedQueue = [
+                    {
+                        title: expect.any(String) as unknown,
+                        videoId: song.videoId,
+                        ...(label ? { requesterLabel: label } : {}),
+                    },
+                ];
                 expect((await updated).queue).toEqual(expectedQueue);
-                const { queue } = await (await route('room', undefined, guest)).json() as QueueState;
+                const { queue } = (await (
+                    await route('room', undefined, guest)
+                ).json()) as QueueState;
                 expect(queue).toEqual(expectedQueue);
             }
             await playback.removeQueue(id, song.videoId);
-            const quota = await route('room/requests', { selectionId: selection.selectionId, position: 'next' }, guest);
+            const quota = await route(
+                'room/requests',
+                { selectionId: selection.selectionId, position: 'next' },
+                guest,
+            );
             expect(quota.status).toBe(409);
-            expect(await quota.json()).toMatchObject({ status: 'limit-reached' });
+            expect(await quota.json()).toMatchObject({
+                status: 'limit-reached',
+            });
 
-            expect((await route('room/settings', { guestRequestLimit: 1, guestRequestPeriodMinutes: 10, dailyPlayNextLimit: 0 }, owner)).status).toBe(201);
-            const request = (position: 'end' | 'next') => route('room/requests', { selectionId: selection.selectionId, position }, guest);
+            expect(
+                (
+                    await route(
+                        'room/settings',
+                        {
+                            guestRequestLimit: 1,
+                            guestRequestPeriodMinutes: 10,
+                            dailyPlayNextLimit: 0,
+                        },
+                        owner,
+                    )
+                ).status,
+            ).toBe(201);
+            const request = (position: 'end' | 'next') =>
+                route(
+                    'room/requests',
+                    { selectionId: selection.selectionId, position },
+                    guest,
+                );
             expect((await request('end')).status).toBe(201);
             await playback.removeQueue(id, song.videoId);
             const limited = await request('next');
             expect(limited.status).toBe(429);
-            expect(await limited.json()).toMatchObject({ status: 'guest-request-limit', retryAt: expect.any(Number) });
-        } finally { await app.get(PlaybackService).removeRoom(id); }
+            expect(await limited.json()).toMatchObject({
+                status: 'guest-request-limit',
+                retryAt: expect.any(Number) as unknown,
+            });
+        } finally {
+            await app.get(PlaybackService).removeRoom(id);
+        }
     }, 15000);
 
     it('creates a web-only owner and throttles concurrent entry requests in Redis', async () => {

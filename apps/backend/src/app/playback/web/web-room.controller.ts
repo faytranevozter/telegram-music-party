@@ -149,7 +149,10 @@ export class WebRoomController {
 
     @Post('room/settings')
     @Header('Cache-Control', 'no-store')
-    async updateSettings(@Headers('authorization') header: string | undefined, @Body() value: unknown) {
+    async updateSettings(
+        @Headers('authorization') header: string | undefined,
+        @Body() value: unknown,
+    ) {
         const { room, actor } = await this.authenticated(header, 'mutation');
         if (!(await actor.isAdmin())) throw new ForbiddenException();
         return this.settings.update(room.id, value);

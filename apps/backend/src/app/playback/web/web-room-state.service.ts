@@ -29,7 +29,12 @@ export function controlAccess(
 ) {
     if (action === 'play' || action === 'pause') return Promise.resolve('ok');
     const volume = action === 'volume-up' || action === 'volume-down';
-    if (volume && room.chatId === null && actor.source === 'web' && room.ownerUserRef === actor.userRef)
+    if (
+        volume &&
+        room.chatId === null &&
+        actor.source === 'web' &&
+        room.ownerUserRef === actor.userRef
+    )
         return Promise.resolve('ok');
     return authorizeControl(room.Feature, volume ? 'volume' : action, actor);
 }
@@ -61,18 +66,25 @@ export class WebRoomStateService {
         if (!room) return null;
         const owner = await actor.isAdmin();
         const allowed = await Promise.all(
-            controls.map((action) =>
-                controlAccess(room, action, actor),
-            ),
+            controls.map((action) => controlAccess(room, action, actor)),
         );
-        const playNextRemaining = room.Feature?.playNextCommand && !owner
-            ? await this.quota.remaining(room, actor.userRef) : null;
+        const playNextRemaining =
+            room.Feature?.playNextCommand && !owner
+                ? await this.quota.remaining(room, actor.userRef)
+                : null;
         return {
             name: room.name,
             role: owner ? 'owner' : 'guest',
             queue: queue.map(({ title, url, requesterDisplayName }) => {
-                const label = requesterLabel(room.Feature?.requesterDisplay, requesterDisplayName);
-                return { title, videoId: url, ...(label ? { requesterLabel: label } : {}) };
+                const label = requesterLabel(
+                    room.Feature?.requesterDisplay,
+                    requesterDisplayName,
+                );
+                return {
+                    title,
+                    videoId: url,
+                    ...(label ? { requesterLabel: label } : {}),
+                };
             }),
             playerOnline,
             playerState: playerOnline
@@ -82,7 +94,9 @@ export class WebRoomStateService {
             nowPlaying: playerOnline
                 ? this.nowPlaying(roomId, room.Feature?.requesterDisplay)
                 : null,
-            ...(room.Feature?.syncedLyrics ? { playbackClock: this.player.playbackClock(roomId) } : {}),
+            ...(room.Feature?.syncedLyrics
+                ? { playbackClock: this.player.playbackClock(roomId) }
+                : {}),
             capabilities: {
                 controls: controls.filter(
                     (_, index) => allowed[index] === 'ok',

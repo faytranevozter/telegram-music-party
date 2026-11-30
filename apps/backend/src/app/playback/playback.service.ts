@@ -80,7 +80,11 @@ export class PlaybackService {
         );
     }
 
-    async removeQueueRequest(roomId: string, videoId: string, requestId: string) {
+    async removeQueueRequest(
+        roomId: string,
+        videoId: string,
+        requestId: string,
+    ) {
         const { count } = await this.prisma.queue.deleteMany({
             where: { id: requestId, roomId, url: videoId },
         });
@@ -336,7 +340,11 @@ export class PlaybackService {
         });
     }
 
-    async setFeature(roomId: string, feature: string, value: number | boolean | string) {
+    async setFeature(
+        roomId: string,
+        feature: string,
+        value: number | boolean | string,
+    ) {
         await this.prisma.feature.update({
             where: {
                 roomId,

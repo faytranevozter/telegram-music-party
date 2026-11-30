@@ -12,6 +12,8 @@ it.each([
 });
 
 it('removes controls and bounds a request-time name by code points', () => {
-    expect(snapshotRequesterName(` \u0000${'🎵'.repeat(90)} `)).toBe('🎵'.repeat(80));
+    expect(snapshotRequesterName(` \u0000${'🎵'.repeat(90)} `)).toBe(
+        '🎵'.repeat(80),
+    );
     expect(snapshotRequesterName(' \u0000 ')).toBeNull();
 });
