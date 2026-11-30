@@ -7,7 +7,7 @@ import { TrackCover } from './TrackCover';
 import { coverSources, formatTrackDuration, queueTrackDisplay } from './track-art';
 
 import { controlLabels, PlayerBar } from './PlaybackControls';
-import { NowPlayingPanel, RoomPanelTabs, SearchResultsSkeleton, SearchTrackRow, SkipVoteProgress, SongSearchForm, UpNextPanel } from './RoomPanels';
+import { NowPlayingPanel, RoomPanelTabs, SearchResultsSkeleton, SearchTrackRow, SongSearchForm, UpNextPanel } from './RoomPanels';
 import { RoomFlash, RoomHeader, type FlashMessage } from './RoomChrome';
 import { queueSelection, type SelectionSearch } from './queue-selection';
 import { QueueActions } from './QueueActions';
@@ -108,6 +108,7 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                 title={state.nowPlaying?.title ?? (state.playerOnline ? 'Nothing playing yet' : 'Player offline')}
                 description={state.nowPlaying?.artist || (state.playerOnline ? 'Songs play through the host’s extension.' : 'You can still add songs to the queue.')}
                 requesterLabel={state.nowPlaying?.requesterLabel}
+                voteProgress={state.voteProgress}
                 controls={<PlayerBar
                         paused={playerState ? playerState.state !== 'playing' : state.playerOnline ? null : true}
                         muted={playerState?.muted ?? false}
@@ -115,6 +116,10 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                         disabled={busy || !state.playerOnline}
                         disabledControls={playbackActions.filter((action) => !state.capabilities.controls.includes(action))}
                         lyrics={state.playbackClock ? { open: showLyrics, panelId: lyricsId, onToggle: () => setShowLyrics((open) => !open) } : undefined}
+                        skipVote={{ hasVoted: state.voteProgress?.hasVoted, onVote: () => void act(async () => {
+                            const result = await api.vote(token);
+                            return result.status === 'passed' ? 'The room voted to skip.' : `Vote recorded (${result.count}/${result.required}).`;
+                        }) }}
                         onControl={(action) => void act(async () => {
                             await api.control(token, action);
                             return `${controlLabels[action]} sent to player.`;
@@ -149,8 +154,6 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                 <UpNextPanel hiddenOnMobile={panel !== 'queue'} tracks={state.queue.map((track, index) => ({ key: `${track.videoId}:${index}`, ...queueTrackDisplay(track.title), requesterLabel: track.requesterLabel }))}
                     autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => setShowAutoplay(event.target.checked)} /> Show autoplay</label>}
                     autoplayPreview={showAutoplay && (desktop || panel === 'queue') && <AutoplayPreview api={api} token={token} online={state.playerOnline} requestedCount={state.queue.length} onRevoked={onRevoked} />}>
-                    {state.voteProgress && <SkipVoteProgress count={state.voteProgress.count} required={state.voteProgress.required} />}
-                    <button className="btn btn-outline btn-sm" disabled={busy || !state.playerOnline || state.voteProgress?.hasVoted} onClick={() => void act(async () => { const result = await api.vote(token); return result.status === 'passed' ? 'The room voted to skip.' : `Vote recorded (${result.count}/${result.required}).`; })}>{state.voteProgress?.hasVoted ? 'Vote recorded' : 'Vote to skip'}</button>
                 </UpNextPanel>
             </div>
         </>}

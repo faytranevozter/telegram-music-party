@@ -26,7 +26,7 @@ export function SongSearchForm({ query, searching = false, onChange, onSearch, c
     </form>;
 }
 
-export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', title, description, requesterLabel, controls }: {
+export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', title, description, requesterLabel, controls, voteProgress }: {
     cover?: ReactNode;
     artworkSource?: string;
     status?: string;
@@ -34,6 +34,7 @@ export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', 
     description?: string;
     requesterLabel?: string;
     controls: ReactNode;
+    voteProgress?: { count: number; required: number };
 }) {
     const [artwork, setArtwork] = useState<{ source: string; gradient: string }>();
     useEffect(() => {
@@ -56,7 +57,10 @@ export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', 
                 {requesterLabel && <p className="break-words text-sm opacity-80">Requested by {requesterLabel}</p>}
             </div>
         </div>
-        <div className="px-4 pb-4 sm:px-5">{controls}</div>
+        <div className="px-(--player-gutter) pb-4 [--player-gutter:1rem] sm:[--player-gutter:1.25rem]">{controls}</div>
+        {voteProgress && voteProgress.count > 0 && <div className="border-t border-neutral-content/20 px-4 py-4 sm:px-5">
+            <SkipVoteProgress {...voteProgress} />
+        </div>}
     </section>;
 }
 
@@ -100,13 +104,13 @@ export function QueueTrackList({ tracks, label, markNext = false, start = 1 }: {
     </ol>;
 }
 
-export function SkipVoteProgress({ count, required }: { count: number; required: number }) {
-    return <div className="grid w-full gap-2">
+function SkipVoteProgress({ count, required }: { count: number; required: number }) {
+    return <div className="grid w-full gap-2.5">
         <div className="flex items-center justify-between gap-2 text-sm">
             <span className="font-medium">Skip vote</span>
-            <span className="tabular-nums text-base-content/75" role="status">{count} / {required} votes</span>
+            <span className="badge badge-outline badge-sm rounded-full border-neutral-content/25 bg-neutral-content/5 px-2.5 text-neutral-content tabular-nums" role="status">{count} / {required} votes</span>
         </div>
-        <progress className="progress progress-primary h-1.5 w-full" aria-label="Skip vote progress" max={required} value={Math.min(count, required)} />
+        <progress className="progress progress-primary h-2.5 w-full bg-neutral-content/15" aria-label="Skip vote progress" max={required} value={Math.min(count, required)} />
     </div>;
 }
 
@@ -115,7 +119,7 @@ export function UpNextPanel({ tracks, hiddenOnMobile, autoplayToggle, autoplayPr
     hiddenOnMobile: boolean;
     autoplayToggle?: ReactNode;
     autoplayPreview?: ReactNode;
-    children: ReactNode;
+    children?: ReactNode;
 }) {
     return <section className={`card border border-base-300 bg-base-100 ${hiddenOnMobile ? 'hidden md:flex' : ''}`} aria-label="Up next">
         <div className="card-body gap-4 p-4 sm:p-6">
@@ -123,7 +127,7 @@ export function UpNextPanel({ tracks, hiddenOnMobile, autoplayToggle, autoplayPr
             {autoplayToggle}
             {tracks.length ? <QueueTrackList tracks={tracks} label="Playback order" markNext /> : <p className="text-sm text-base-content/70">No songs queued. Add one from search.</p>}
             {autoplayPreview}
-            <div className="card-actions flex-col items-start gap-3 border-t border-base-300 pt-4">{children}</div>
+            {children && <div className="card-actions flex-col items-start gap-3 border-t border-base-300 pt-4">{children}</div>}
         </div>
     </section>;
 }

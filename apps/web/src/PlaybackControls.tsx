@@ -17,6 +17,7 @@ const iconPaths = {
     'volume-up': 'M6 12h12M12 6v12',
     refresh: 'M20 7v5h-5m5 0a8 8 0 1 0-2 5',
     lyrics: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5h10M7 13h7',
+    vote: 'm7 10-4 4v6h18v-6l-4-4M3 14h18m-12-4 2 2 5-5M7 4h10v6',
 };
 
 function PlayerIcon({ name, className = 'size-5' }: { name: keyof typeof iconPaths; className?: string }) {
@@ -27,7 +28,7 @@ const playbackButton = 'btn btn-ghost border-transparent text-neutral-content en
 const subtleButton = `${playbackButton} enabled:hover:bg-neutral-content/10`;
 const disabledButton = 'disabled:opacity-40 disabled:pointer-events-auto disabled:cursor-not-allowed';
 
-export function PlayerBar({ paused, muted = false, volume, onControl, disabledControls = [], disabled = false, lyrics }: {
+export function PlayerBar({ paused, muted = false, volume, onControl, disabledControls = [], disabled = false, lyrics, skipVote }: {
     paused: boolean | null;
     muted?: boolean;
     volume?: number | null;
@@ -35,13 +36,14 @@ export function PlayerBar({ paused, muted = false, volume, onControl, disabledCo
     disabledControls?: readonly Control[];
     disabled?: boolean;
     lyrics?: { open: boolean; panelId: string; onToggle: () => void };
+    skipVote?: { hasVoted?: boolean; onVote: () => void };
 }) {
     const transportActions = paused === null ? ['play', 'pause'] as const : [paused ? 'play' : 'pause'] as const;
     const [showMore, setShowMore] = useState(false);
     const muteAction = muted || (disabledControls.includes('mute') && !disabledControls.includes('unmute')) ? 'unmute' : 'mute';
     const unavailable = (action: Control) => disabled || disabledControls.includes(action);
     const moreId = useId();
-    return <div className="flex flex-wrap items-start gap-2" role="group" aria-label="Playback controls">
+    return <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Playback controls">
         <div className="flex items-center gap-1">
             <button type="button" className={`${subtleButton} btn-square ${disabledButton}`} aria-label="Previous" title="Previous" disabled={unavailable('previous')} onClick={() => onControl('previous')}>
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-current"><path d="M6 5h2v14H6zm12 0L9 12l9 7z" /></svg>
@@ -53,13 +55,18 @@ export function PlayerBar({ paused, muted = false, volume, onControl, disabledCo
                 <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-current"><path d="M16 5h2v14h-2zM6 5l9 7-9 7z" /></svg>
             </button>
         </div>
-        <button type="button" className={`${playbackButton} ${disabledButton} disabled:text-neutral-content/70 enabled:bg-neutral-content/15 enabled:hover:bg-neutral-content/25`} disabled={unavailable('radio')} onClick={() => onControl('radio')}><PlayerIcon name="radio" /> Start radio</button>
+        <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={`${playbackButton} ${disabledButton} disabled:text-neutral-content/70 enabled:hover:bg-neutral-content/25`} disabled={unavailable('radio')} onClick={() => onControl('radio')}><PlayerIcon name="radio" /> Start radio</button>
+            {skipVote && <button type="button" className={`${subtleButton} ${disabledButton}`} disabled={disabled || skipVote.hasVoted} onClick={skipVote.onVote}>
+                <PlayerIcon name="vote" /> {skipVote.hasVoted ? 'Vote recorded' : 'Vote to skip'}
+            </button>}
+        </div>
         <button type="button" className={subtleButton} aria-expanded={showMore} aria-controls={moreId} onClick={() => setShowMore((open) => !open)}>{showMore ? 'Less' : 'More'}</button>
         {volume != null && <span className="badge badge-outline ms-auto h-8 shrink-0 gap-1.5 self-center rounded-full border-neutral-content/25 bg-neutral-content/5 px-2.5 text-neutral-content tabular-nums">
             <PlayerIcon name={muted ? 'mute' : 'unmute'} className="size-4" />
             <span className="sr-only">Volume: </span>{volume}%
         </span>}
-        <div id={moreId} className={showMore ? 'flex basis-full flex-wrap items-center gap-1 border-t border-neutral-content/20 pt-2' : 'hidden'}>
+        <div id={moreId} className={showMore ? 'relative mt-2 flex basis-full flex-wrap items-center gap-2 pt-4 before:absolute before:inset-x-[calc(-1*var(--player-gutter,0px))] before:top-0 before:border-t before:border-neutral-content/20 before:content-[\'\']' : 'hidden'}>
             <button type="button" className={`${subtleButton} btn-sm ${disabledButton}`} disabled={unavailable(muteAction)} onClick={() => onControl(muteAction)}><PlayerIcon name={muteAction === 'unmute' ? 'mute' : 'unmute'} /> {controlLabels[muteAction]}</button>
             {extraControls.map((action) => <button type="button" className={`${subtleButton} btn-sm ${disabledButton}`} disabled={unavailable(action)} aria-label={`${extraLabels[action]} (${controlLabels[action]})`} title={controlLabels[action]} key={action} onClick={() => onControl(action)}><PlayerIcon name={action} /> {extraLabels[action]}</button>)}
             {lyrics && <button type="button" className={`${subtleButton} btn-sm`} aria-expanded={lyrics.open} aria-controls={lyrics.open ? lyrics.panelId : undefined} onClick={lyrics.onToggle}>

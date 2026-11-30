@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client';
 import type { Control, WebApi } from './api';
 import { PlayerBar, controlLabels } from './PlaybackControls';
-import { NowPlayingPanel, RoomPanelTabs, SearchResultsSkeleton, SearchTrackRow, SkipVoteProgress, SongSearchForm, UpNextPanel } from './RoomPanels';
+import { NowPlayingPanel, RoomPanelTabs, SearchResultsSkeleton, SearchTrackRow, SongSearchForm, UpNextPanel } from './RoomPanels';
 import { RoomFlash, RoomHeader, type FlashMessage } from './RoomChrome';
 import { OwnerSetup } from './OwnerSetup';
 import './styles.css';
@@ -83,8 +83,9 @@ function Preview() {
                 <label className="flex cursor-pointer items-center gap-2 text-sm"><span>Guest</span><input className="toggle toggle-primary toggle-sm" type="checkbox" aria-label="Preview as host" checked={host} onChange={(event) => setHost(event.target.checked)} /><span>Host</span></label>
             </RoomHeader>
             {host && <OwnerSetup api={previewSetup} token="preview" onRevoked={ignoreRevocation} onFlash={setNotice} />}
-            <NowPlayingPanel cover={current && <Cover song={current} large />} status={paused ? 'Paused' : 'Now playing'} title={current?.title ?? 'Nothing playing yet'} description={current?.artist} controls={
-                <PlayerBar paused={paused} muted={muted} onControl={control} disabledControls={previewRestrictions ? ['previous', 'next', 'mute', 'unmute', 'radio'] : []} />
+            <NowPlayingPanel cover={current && <Cover song={current} large />} status={paused ? 'Paused' : 'Now playing'} title={current?.title ?? 'Nothing playing yet'} description={current?.artist} voteProgress={{ count: voted ? 3 : 2, required: 5 }} controls={
+                <PlayerBar paused={paused} muted={muted} onControl={control} disabledControls={previewRestrictions ? ['previous', 'next', 'mute', 'unmute', 'radio'] : []}
+                    skipVote={{ hasVoted: voted, onVote: () => { setVoted(true); showNotice('Vote added to the preview.'); } }} />
             } />
             <label className="flex w-fit cursor-pointer items-center gap-2">
                 <input type="checkbox" className="toggle toggle-sm" checked={previewRestrictions} onChange={(event) => setPreviewRestrictions(event.target.checked)} /> Preview disabled controls
@@ -100,10 +101,7 @@ function Preview() {
                         } />)}</ul> : <p className="text-sm text-base-content/70">No sample tracks found. Try “Rick Astley” or “a-ha”.</p>}
                     </div>
                 </section>
-                <UpNextPanel hiddenOnMobile={panel === 'search'} tracks={queue.map((song) => ({ key: song.title, title: song.title, detail: `${song.artist} · ${song.duration}` }))}>
-                    <SkipVoteProgress count={voted ? 3 : 2} required={5} />
-                    <button className="btn btn-outline btn-sm" type="button" disabled={voted} onClick={() => { setVoted(true); showNotice('Vote added to the preview.'); }}>{voted ? 'Vote recorded' : 'Vote to skip'}</button>
-                </UpNextPanel>
+                <UpNextPanel hiddenOnMobile={panel === 'search'} tracks={queue.map((song) => ({ key: song.title, title: song.title, detail: `${song.artist} · ${song.duration}` }))} />
             </div>
             <p className="text-sm text-base-content/70">Sample tracks only. Actions reset when you refresh.</p>
             <RoomFlash message={notice} onDismiss={dismiss} />
