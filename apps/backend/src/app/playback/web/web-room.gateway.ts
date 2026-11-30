@@ -168,12 +168,17 @@ export class WebRoomGateway
             if (!socket.connected) return;
             if (revision !== observer.revision) continue;
             // Refresh the clock after auth; a sample may have arrived during the DB reads.
+            const clock =
+                state.timelineClock && this.player.playbackClock(room.id);
             socket.emit(
                 'room:state',
-                state.playbackClock
+                clock
                     ? {
                           ...state,
-                          playbackClock: this.player.playbackClock(room.id),
+                          timelineClock: clock,
+                          ...(state.syncedLyrics
+                              ? { playbackClock: clock }
+                              : {}),
                       }
                     : state,
             );

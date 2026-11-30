@@ -72,6 +72,7 @@ export class WebRoomStateService {
             room.Feature?.playNextCommand && !owner
                 ? await this.quota.remaining(room, actor.userRef)
                 : null;
+        const timelineClock = this.player.playbackClock(roomId);
         return {
             name: room.name,
             role: owner ? 'owner' : 'guest',
@@ -94,9 +95,11 @@ export class WebRoomStateService {
             nowPlaying: playerOnline
                 ? this.nowPlaying(roomId, room.Feature?.requesterDisplay)
                 : null,
+            timelineClock,
             ...(room.Feature?.syncedLyrics
-                ? { playbackClock: this.player.playbackClock(roomId) }
+                ? { playbackClock: timelineClock }
                 : {}),
+            syncedLyrics: room.Feature?.syncedLyrics === true,
             capabilities: {
                 controls: controls.filter(
                     (_, index) => allowed[index] === 'ok',

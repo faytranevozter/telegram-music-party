@@ -26,7 +26,7 @@ export function SongSearchForm({ query, searching = false, onChange, onSearch, c
     </form>;
 }
 
-export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', title, description, requesterLabel, controls, voteProgress }: {
+export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', title, description, requesterLabel, controls, playbackProgress, voteProgress }: {
     cover?: ReactNode;
     artworkSource?: string;
     status?: string;
@@ -34,6 +34,7 @@ export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', 
     description?: string;
     requesterLabel?: string;
     controls: ReactNode;
+    playbackProgress?: ReactNode;
     voteProgress?: { count: number; required: number };
 }) {
     const [artwork, setArtwork] = useState<{ source: string; gradient: string }>();
@@ -57,6 +58,7 @@ export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', 
                 {requesterLabel && <p className="break-words text-sm opacity-80">Requested by {requesterLabel}</p>}
             </div>
         </div>
+        {playbackProgress}
         <div className="px-(--player-gutter) pb-4 [--player-gutter:1rem] sm:[--player-gutter:1.25rem]">{controls}</div>
         {voteProgress && voteProgress.count > 0 && <div className="border-t border-neutral-content/20 px-4 py-4 sm:px-5">
             <SkipVoteProgress {...voteProgress} />

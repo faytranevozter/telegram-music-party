@@ -1654,8 +1654,6 @@ export class PlaybackTelegramController {
         if (action === 'toggle' && field.type === 'boolean') {
             const value = !(room.Feature[key] as boolean);
             await this.playbackService.setFeature(room.id, key, value);
-            if (key === 'syncedLyrics')
-                this.gateway.setRoomLyrics(room.id, value);
             this.gateway.roomChanged?.(room.id);
             await ctx.answerCbQuery(`Set ${field.label} to ${value}`);
             await this.editConfigMessage(ctx, chatId, threadId);

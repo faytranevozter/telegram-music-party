@@ -97,6 +97,14 @@ Older backends still receive the legacy Telegram command feedback from the
 extension. The web client accepts their snapshots, but cannot show confirmed
 playback state without this field.
 
+`timelineClock` carries the latest playback position and duration for the web
+room’s read-only playback meter. The admitted player sends samples over
+`playback-clock`; observers receive corrections on `room:playback-clock`
+without a full room refresh. A missing sample hides the meter, including for
+older extensions. The meter does not send seek commands. `syncedLyrics` is
+independent of the timeline; the legacy `playbackClock` snapshot field is
+still included in lyrics-enabled rooms for older web clients.
+
 `mix` indicates a YouTube Music Mix or Radio, not single-track autoplay. When
 it is `true`, web Queue and Play Next requests are disabled and the requests
 endpoint responds with HTTP `409` and `{status: 'player-in-mix'}`. **Refresh

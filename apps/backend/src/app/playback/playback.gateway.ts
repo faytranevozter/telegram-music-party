@@ -173,8 +173,6 @@ export class PlaybackGateway implements OnGatewayDisconnect {
             snapshot: NonNullable<
                 ReturnType<typeof validatePlayerState>
             > | null;
-            syncedLyrics?: boolean;
-            setClockEnabled?: (enabled: boolean) => void;
         }
     >();
 
@@ -231,15 +229,6 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         };
     }
 
-    setRoomLyrics(roomId: string, enabled: boolean) {
-        const player = this.playerStates.get(roomId);
-        if (!player || player.syncedLyrics === enabled) return;
-        player.syncedLyrics = enabled;
-        if (!enabled && this.playbackClocks.delete(roomId))
-            this.clockRevision++;
-        player.setClockEnabled?.(enabled);
-    }
-
     lyricsTrack(roomId: string) {
         const clock = this.playbackClocks.get(roomId);
         const sample = clock?.update.sample;
@@ -277,8 +266,7 @@ export class PlaybackGateway implements OnGatewayDisconnect {
             !socket.connected ||
             this.getSession(socket)?.roomId !== roomId ||
             !socket.rooms.has(roomId) ||
-            player?.socketId !== socket.id ||
-            !player.syncedLyrics
+            player?.socketId !== socket.id
         )
             return;
 
@@ -518,12 +506,6 @@ export class PlaybackGateway implements OnGatewayDisconnect {
             };
             this.playerStates.set(room.id, player);
             if (this.playbackClocks.delete(room.id)) this.clockRevision++;
-            if (ENV.WEB_ROOMS.enabled) {
-                const feature = await this.playbackService.getRoomFeature(
-                    room.id,
-                );
-                player.syncedLyrics ??= feature?.syncedLyrics === true;
-            }
 
             // emit join with queue only to the joining socket
             const queues = await this.playbackService.getQueues(room.id);
@@ -541,11 +523,9 @@ export class PlaybackGateway implements OnGatewayDisconnect {
                 ),
                 {
                     playerState: true,
-                    ...(player.syncedLyrics ? { playbackClock: true } : {}),
+                    ...(ENV.WEB_ROOMS.enabled ? { playbackClock: true } : {}),
                 },
             );
-            player.setClockEnabled = (enabled) =>
-                socket.emit('playback-clock-enabled', enabled);
             this.roomChanged(room.id);
 
             console.log('player joined', data.id);

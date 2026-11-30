@@ -344,13 +344,10 @@ describe('PlaybackGateway room admission', () => {
                 rate: 1,
                 advancing: true,
             };
-            gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
-            expect(published).not.toHaveBeenCalled();
-            gateway.setRoomLyrics('room', true);
-            expect(player.emit).toHaveBeenCalledWith(
-                'playback-clock-enabled',
-                true,
-            );
+            expect(player.emit).toHaveBeenCalledWith('joined', [], {
+                playerState: true,
+                playbackClock: true,
+            });
             gateway.onPlaybackClock({ ...player, id: 'other' } as never, {
                 roomId: 'room',
                 clock,
@@ -380,12 +377,6 @@ describe('PlaybackGateway room admission', () => {
             );
             gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
             expect(published).toHaveBeenCalledTimes(3);
-            gateway.setRoomLyrics('room', false);
-            expect(player.emit).toHaveBeenCalledWith(
-                'playback-clock-enabled',
-                false,
-            );
-            expect(gateway.playbackClock('room').sample).toBeNull();
             expect(changed).not.toHaveBeenCalled();
             expect(notifier.sendPlaybackNotification).not.toHaveBeenCalled();
         } finally {
@@ -482,6 +473,7 @@ describe('PlaybackGateway room admission', () => {
         expect(await gateway.playerOnline('room')).toBe(true);
         expect(replacement.emit).toHaveBeenCalledWith('joined', [], {
             playerState: true,
+            ...(ENV.WEB_ROOMS.enabled ? { playbackClock: true } : {}),
         });
     });
 
@@ -534,6 +526,7 @@ describe('PlaybackGateway room admission', () => {
 
         expect(socket.emit).toHaveBeenCalledWith('joined', [queueRow], {
             playerState: true,
+            ...(ENV.WEB_ROOMS.enabled ? { playbackClock: true } : {}),
         });
         expect(socket.join).toHaveBeenCalledWith('room');
         expect(service.addDevice).not.toHaveBeenCalled();
@@ -556,6 +549,7 @@ describe('PlaybackGateway room admission', () => {
         expect(socket.join).toHaveBeenCalledWith('room');
         expect(socket.emit).toHaveBeenCalledWith('joined', [], {
             playerState: true,
+            ...(ENV.WEB_ROOMS.enabled ? { playbackClock: true } : {}),
         });
         expect(socket.data.session).toEqual({
             roomId: 'room',
@@ -596,6 +590,7 @@ describe('PlaybackGateway room admission', () => {
         expect(notifier.sendMessage).not.toHaveBeenCalled();
         expect(socket.emit).toHaveBeenCalledWith('joined', [], {
             playerState: true,
+            ...(ENV.WEB_ROOMS.enabled ? { playbackClock: true } : {}),
         });
     });
 

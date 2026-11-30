@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, type LyricLine, type LyricsResult, type WebApi } from './api';
 import type { ReceivedClock } from './use-room';
-
-export function lyricPosition(clock: ReceivedClock | undefined, now: number) {
-    const sample = clock?.sample;
-    if (!clock || !sample) return null;
-    const elapsed = Math.max(0, clock.sentAt - sample.sampledAt) + Math.max(0, now - clock.receivedAt);
-    if (elapsed > 20_000) return null;
-    return Math.min(sample.durationMs, sample.positionMs + (sample.advancing ? elapsed * sample.rate : 0));
-}
+import { playbackPosition } from './playback-clock';
 
 export function activeLyric(lines: LyricLine[], position: number | null) {
     if (position === null) return -1;
@@ -62,7 +55,7 @@ export function LyricsPanel({ id, api, token, trackId, clock, live, playerOnline
         return () => window.clearInterval(timer);
     }, [loaded, live]);
 
-    const position = live && !adPlaying ? lyricPosition(clock, now) : null;
+    const position = live && !adPlaying ? playbackPosition(clock, now) : null;
     const active = loaded ? activeLyric(result.lines, position) : -1;
     useEffect(() => {
         const view = scroller.current;

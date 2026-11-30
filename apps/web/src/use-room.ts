@@ -31,7 +31,7 @@ export function useRoom(api: WebApi, token: string, onRevoked: () => void) {
             const current = order.begin();
             try {
                 const result = await api.state(token, pending.signal);
-                if (open && current()) { setState(result); receiveClock(result.playbackClock); setError(''); }
+                if (open && current()) { setState(result); receiveClock(result.timelineClock ?? result.playbackClock); setError(''); }
             } catch (cause) {
                 if (!open || !current()) return;
                 if (cause instanceof ApiError && cause.http === 401) handler.current();
@@ -43,7 +43,7 @@ export function useRoom(api: WebApi, token: string, onRevoked: () => void) {
             if (!open) return;
             order.invalidate();
             pending?.abort();
-            setState(result); receiveClock(result.playbackClock); setLive(true); setError('');
+            setState(result); receiveClock(result.timelineClock ?? result.playbackClock); setLive(true); setError('');
         });
         socket.on('room:playback-clock', (update: PlaybackClock) => {
             if (open) receiveClock(update);

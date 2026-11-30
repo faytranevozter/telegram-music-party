@@ -83,8 +83,6 @@ export class WebRoomSettingsService {
             data: value as Partial<RoomSettings>,
             select,
         });
-        if (Object.hasOwn(value, 'syncedLyrics'))
-            this.gateway.setRoomLyrics(roomId, settings.syncedLyrics);
         this.gateway.roomChanged(roomId);
         return settings;
     }

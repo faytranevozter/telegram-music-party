@@ -16,6 +16,8 @@ export type LyricsResult =
 export type RoomState = {
     name: string; role: 'owner' | 'guest'; queue: Track[]; playerOnline: boolean;
     playbackClock?: PlaybackClock;
+    timelineClock?: PlaybackClock;
+    syncedLyrics?: boolean;
     voteProgress?: { count: number; required: number; hasVoted: boolean };
     nowPlaying: (Track & { artist: string }) | null;
     playerState?: { state: 'playing' | 'paused' | 'standby'; volume: number | null; muted: boolean | null; mix?: boolean; adPlaying?: boolean } | null;

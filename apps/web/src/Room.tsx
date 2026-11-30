@@ -13,6 +13,7 @@ import { queueSelection, type SelectionSearch } from './queue-selection';
 import { QueueActions } from './QueueActions';
 import { AutoplayPreview } from './AutoplayPreview';
 import { LyricsPanel } from './LyricsPanel';
+import { PlaybackProgress } from './PlaybackProgress';
 
 const playbackActions = Object.keys(controlLabels) as Control[];
 const desktopQuery = '(min-width: 48rem)';
@@ -85,8 +86,9 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
         }, 'Could not add this track. Try again.');
     }
     const playerState = state?.playerOnline ? state.playerState : null;
-    const lyricsClock = state?.playerOnline && clock?.track && clock.track.videoId === state.nowPlaying?.videoId ? clock : undefined;
-    const lyricsTrackId = lyricsClock?.track?.trackId;
+    const trackClock = state?.playerOnline && clock?.track && clock.track.videoId === state.nowPlaying?.videoId ? clock : undefined;
+    const lyricsTrackId = trackClock?.track?.trackId;
+    const lyricsEnabled = state?.syncedLyrics ?? Boolean(state?.playbackClock);
     const playbackStatus = playerState?.adPlaying ? 'Ad playing'
         : playerState?.state === 'paused' ? 'Paused'
         : playerState?.state === 'playing' ? 'Now playing'
@@ -109,13 +111,14 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                 description={state.nowPlaying?.artist || (state.playerOnline ? 'Songs play through the host’s extension.' : 'You can still add songs to the queue.')}
                 requesterLabel={state.nowPlaying?.requesterLabel}
                 voteProgress={state.voteProgress}
+                playbackProgress={live && !playerState?.adPlaying && playerState?.state !== 'standby' && trackClock?.sample && <PlaybackProgress key={trackClock.sample.trackId} clock={trackClock} />}
                 controls={<PlayerBar
                         paused={playerState ? playerState.state !== 'playing' : state.playerOnline ? null : true}
                         muted={playerState?.muted ?? false}
                         volume={playerState?.volume}
                         disabled={busy || !state.playerOnline}
                         disabledControls={playbackActions.filter((action) => !state.capabilities.controls.includes(action))}
-                        lyrics={state.playbackClock ? { open: showLyrics, panelId: lyricsId, onToggle: () => setShowLyrics((open) => !open) } : undefined}
+                        lyrics={lyricsEnabled ? { open: showLyrics, panelId: lyricsId, onToggle: () => setShowLyrics((open) => !open) } : undefined}
                         skipVote={{ hasVoted: state.voteProgress?.hasVoted, onVote: () => void act(async () => {
                             const result = await api.vote(token);
                             return result.status === 'passed' ? 'The room voted to skip.' : `Vote recorded (${result.count}/${result.required}).`;
@@ -126,8 +129,8 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
                         })}
                 />}
             />
-            {state.playbackClock && showLyrics && <LyricsPanel key={lyricsTrackId ?? 'waiting'} id={lyricsId} api={api} token={token}
-                trackId={lyricsTrackId} clock={lyricsClock} live={live} playerOnline={state.playerOnline}
+            {lyricsEnabled && showLyrics && <LyricsPanel key={lyricsTrackId ?? 'waiting'} id={lyricsId} api={api} token={token}
+                trackId={lyricsTrackId} clock={trackClock} live={live} playerOnline={state.playerOnline}
                 hasTrack={Boolean(state.nowPlaying)} adPlaying={playerState?.adPlaying === true} onRevoked={onRevoked} />}
             {inMix && <div className="alert alert-warning alert-soft" role="status">
                 <svg aria-hidden="true" className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3h.01" /></svg>

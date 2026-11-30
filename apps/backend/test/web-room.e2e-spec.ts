@@ -406,17 +406,6 @@ suite('shared web room HTTP and observer contract', () => {
             await (await route('room/lyrics', undefined, token)).json(),
         ).toEqual({ status: 'disabled' });
         {
-            const enabled = event(player, 'playback-clock-enabled');
-            const enabledState = event(
-                observer,
-                'room:state',
-                (state: { playbackClock?: unknown }) => !!state.playbackClock,
-            );
-            await playback.setFeature(roomId, 'syncedLyrics', true);
-            app.get(PlaybackGateway).setRoomLyrics(roomId, true);
-            app.get(PlaybackGateway).roomChanged(roomId);
-            expect(await enabled).toBe(true);
-            await enabledState;
             const originalFetch = globalThis.fetch;
             const provider = jest.spyOn(globalThis, 'fetch');
             const lyrics =
@@ -446,6 +435,21 @@ suite('shared web room HTTP and observer contract', () => {
                     },
                 });
                 const { sample } = await update;
+                expect(
+                    await (await route('room', undefined, token)).json(),
+                ).toMatchObject({
+                    syncedLyrics: false,
+                    timelineClock: { sample: { trackId: sample.trackId } },
+                });
+                const enabledState = event(
+                    observer,
+                    'room:state',
+                    (state: { syncedLyrics?: boolean }) =>
+                        state.syncedLyrics === true,
+                );
+                await playback.setFeature(roomId, 'syncedLyrics', true);
+                app.get(PlaybackGateway).roomChanged(roomId);
+                await enabledState;
                 const response = await route('room/lyrics', undefined, token);
                 expect(response.status).toBe(200);
                 expect(await response.json()).toMatchObject({
@@ -455,7 +459,6 @@ suite('shared web room HTTP and observer contract', () => {
                     lines: [{ startMs: 1000, endMs: 3000, text: 'Test line' }],
                 });
                 expect((await route('room/lyrics')).status).toBe(401);
-                const disabled = event(player, 'playback-clock-enabled');
                 const disabledState = event(
                     observer,
                     'room:state',
@@ -463,10 +466,11 @@ suite('shared web room HTTP and observer contract', () => {
                         !state.playbackClock,
                 );
                 await playback.setFeature(roomId, 'syncedLyrics', false);
-                app.get(PlaybackGateway).setRoomLyrics(roomId, false);
                 app.get(PlaybackGateway).roomChanged(roomId);
-                expect(await disabled).toBe(false);
-                await disabledState;
+                expect(await disabledState).toMatchObject({
+                    syncedLyrics: false,
+                    timelineClock: { sample: { trackId: sample.trackId } },
+                });
                 expect(
                     await (await route('room/lyrics', undefined, token)).json(),
                 ).toEqual({ status: 'disabled' });
