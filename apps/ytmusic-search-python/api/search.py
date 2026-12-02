@@ -118,6 +118,13 @@ class handler(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[A-Za-z]{2}", code) or location not in SUPPORTED_LOCATIONS:
                 return self.respond(400, {"error": "invalid_location"})
 
+        if os.getenv("SEARCH_LOG_REQUEST_BODY") == "true":
+            logging.warning("media_search request_body=%s", json.dumps({
+                "query": query,
+                "type": kind,
+                "location": location,
+            }))
+
         if not slots.acquire(blocking=False):
             return self.respond(503, {"error": "provider_busy"})
         start = monotonic()

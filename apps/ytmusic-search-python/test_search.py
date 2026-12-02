@@ -52,6 +52,18 @@ class SearchTests(unittest.TestCase):
     def test_timeout_is_not_empty_results(self, _upstream):
         self.assertEqual(self.post({"query": "good life"}), (504, {"error": "provider_timeout"}))
 
+    @patch.dict(os.environ, {"SEARCH_API_TOKEN": "test-token", "SEARCH_LOG_REQUEST_BODY": "true"})
+    @patch.object(search, "search", return_value=[])
+    def test_logs_only_validated_search_fields_when_enabled(self, _upstream):
+        with self.assertLogs(level="WARNING") as logs:
+            self.assertEqual(self.post({"query": "private query"}, "invalid")[0], 401)
+            self.assertEqual(self.post({"query": "good life", "location": "ZZ"})[0], 400)
+            self.assertEqual(self.post({"query": " good   life ", "location": " jp ", "extra": "private"})[0], 200)
+        bodies = [line.split("request_body=", 1)[1] for line in logs.output if "request_body=" in line]
+        self.assertEqual([json.loads(body) for body in bodies], [
+            {"query": "good life", "type": "song", "location": "JP"},
+        ])
+
     @patch.object(search, "YTMusic")
     def test_uses_catalog_mode_and_keeps_video_gate_fields(self, client):
         video = {"resultType": "video", "videoId": "FG9M0aEpJGE", "title": "Good Life", "duration_seconds": 232}

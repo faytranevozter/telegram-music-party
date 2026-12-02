@@ -13,4 +13,9 @@ The request accepts an optional `location` for songs and videos, for example
 case-insensitive. Unsupported codes return `400 invalid_location`. Omit the
 field to use the function's `YT_MUSIC_LOCATION`.
 
+For local debugging, set `SEARCH_LOG_REQUEST_BODY=true` when starting the server
+to log the validated `query`, `type`, and `location` (`null` means the provider
+default). This logs search text and is off by default. Headers and extra fields
+are excluded.
+
 Run local tests from this directory: `python -m pip install -r requirements.txt` and `python -m unittest -v`.
