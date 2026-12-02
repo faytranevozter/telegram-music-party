@@ -38,9 +38,14 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(self.post({"query": "good life"}, "invalid")[0], 401)
         self.assertEqual(self.post({"query": "good life", "type": []})[0], 400)
         self.assertEqual(self.post({"query": "x" * 5000})[0], 413)
+        for location in (None, "ZZ", "US-CA", ""):
+            self.assertEqual(self.post({"query": "good life", "location": location}),
+                             (400, {"error": "invalid_location"}))
         upstream.assert_not_called()
         self.assertEqual(self.post({"query": " good   life ", "type": "video"}), (200, {"results": []}))
-        upstream.assert_called_once_with("good life", "video")
+        upstream.assert_called_once_with("good life", "video", None)
+        self.assertEqual(self.post({"query": "good life", "location": " jp "}), (200, {"results": []}))
+        upstream.assert_called_with("good life", "song", "JP")
 
     @patch.dict(os.environ, {"SEARCH_API_TOKEN": "test-token"})
     @patch.object(search, "search", side_effect=requests.Timeout)
@@ -57,3 +62,6 @@ class SearchTests(unittest.TestCase):
         client.return_value.search.assert_called_once_with("good life", filter="videos", limit=20)
         self.assertEqual(results, [{"videoId": "FG9M0aEpJGE", "title": "Good Life", "artistName": None,
                                     "channelName": "Unknown channel", "durationSeconds": 232, "thumbnailUrl": None}])
+        search.search("good life", "song", "JP")
+        self.assertEqual(client.call_args.kwargs["location"], "JP")
+        client.return_value.search.assert_called_with("good life", filter="songs", limit=20)

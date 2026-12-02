@@ -15,10 +15,13 @@ secrets in backend runtime secret storage. Do not set them in the extension,
 Telegram messages, URLs, source, screenshots or logs. Rotate independently and
 update runtime configuration; revoke the old secret after cutover.
 
-The remote function, not this backend, decides its own search region: the request
-payload carries only `query` and `type`, so `YT_MUSIC_LOCATION` and
-`YT_MUSIC_LANG` apply to the local `youtubei.js` path only. They are still part
-of the cache key, so switching them never reuses another locale's entries.
+The request payload carries `query`, `type`, and an optional `location` for the
+catalog region. With no override, the Node remote function uses `ID`, the Python
+remote function uses its own `YT_MUSIC_LOCATION` (default `ID`), and the local
+provider uses the backend's `YT_MUSIC_LOCATION`. A location override does not
+change the provider's language. The backend caches explicit locations separately
+from the remote default. Deploy the updated remote function before the backend
+starts forwarding location overrides; older functions ignore the field.
 
 Enabled configuration is validated at startup. Redirects are rejected to avoid
 sending secrets to another host. `YTMUSIC_SEARCH_TIMEOUT_MS` defaults to 8000

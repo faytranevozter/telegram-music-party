@@ -44,10 +44,12 @@ const importYoutube = new Function(
     };
 }>;
 
+const MAX_CLIENTS = 8;
+
 @Injectable()
 export class YTMusicService {
     private readonly logger = new Logger(YTMusicService.name);
-    private client: Promise<VideoSearchClient> | null = null;
+    private readonly clients = new Map<string, Promise<VideoSearchClient>>();
     private readonly pending = new Map<string, Promise<VideoSearchResult[]>>();
     private readonly retryAfter = new Map<VideoSearchType, number>();
     private readonly timeoutMs = 8_000;
@@ -55,8 +57,8 @@ export class YTMusicService {
 
     constructor(@Inject('KEYV_CACHE') private readonly cache: Keyv) {}
 
-    protected async createClient(): Promise<VideoSearchClient> {
-        const { location, lang } = ENV.YT_MUSIC;
+    protected async createClient(location: string): Promise<VideoSearchClient> {
+        const { lang } = ENV.YT_MUSIC;
         const { Innertube } = await importYoutube();
         return Innertube.create({
             generate_session_locally: true,
@@ -101,15 +103,23 @@ export class YTMusicService {
         }
     }
 
-    private getClient() {
-        this.client ??= this.bounded(this.createClient()).catch(
+    private getClient(location = ENV.YT_MUSIC.location) {
+        const existing = this.clients.get(location);
+        if (existing) return existing;
+        if (this.clients.size >= MAX_CLIENTS) {
+            const oldest = this.clients.keys().next();
+            if (!oldest.done) this.clients.delete(oldest.value);
+        }
+        const client = this.bounded(this.createClient(location)).catch(
             (error: unknown) => {
-                this.client = null;
+                if (this.clients.get(location) === client)
+                    this.clients.delete(location);
                 if (error instanceof SearchProviderError) throw error;
                 throw new SearchProviderError('initialization');
             },
         );
-        return this.client;
+        this.clients.set(location, client);
+        return client;
     }
 
     async getCaptions(videoId: string) {
@@ -163,14 +173,15 @@ export class YTMusicService {
     async searchSongs(
         keyword: string,
         type: VideoSearchType = 'song',
+        location?: string,
     ): Promise<VideoSearchResult[]> {
         const query = keyword.trim().replace(/\s+/g, ' ').slice(0, 200);
         if (query.length < 3) return [];
-        const provider = ENV.REMOTE_SEARCH.enabled ? 'remote-v1' : 'local-v2';
-        // The catalog depends on the configured region and language, so a
-        // locale change must never reuse another locale's cached results.
-        const { location, lang } = ENV.YT_MUSIC;
-        const key = `video-search:${provider}:${location}:${lang}:${type}:${query.toLowerCase()}`;
+        const remote = ENV.REMOTE_SEARCH.enabled;
+        const provider = remote ? 'remote-v2' : 'local-v2';
+        // Omitted remote locations use the remote deployment's own default.
+        const region = location ?? (remote ? 'default' : ENV.YT_MUSIC.location);
+        const key = `video-search:${provider}:${region}:${ENV.YT_MUSIC.lang}:${type}:${query.toLowerCase()}`;
         const cached = await this.cache.get<VideoSearchResult[]>(key);
         if (cached) return cached;
         const pending = this.pending.get(key);
@@ -180,7 +191,7 @@ export class YTMusicService {
             this.pending.size >= 4
         )
             return [];
-        const operation = this.searchProvider(query, type).then(
+        const operation = this.searchProvider(query, type, location).then(
             async (results) => {
                 // Failed requests are not empty search results and must remain retryable.
                 if (results === null) return [];
@@ -199,12 +210,18 @@ export class YTMusicService {
     private async searchProvider(
         query: string,
         type: VideoSearchType,
+        location?: string,
     ): Promise<VideoSearchResult[] | null> {
         try {
             if (ENV.REMOTE_SEARCH.enabled) {
-                return await searchRemote(ENV.REMOTE_SEARCH, query, type);
+                return await searchRemote(
+                    ENV.REMOTE_SEARCH,
+                    query,
+                    type,
+                    location,
+                );
             }
-            const client = await this.getClient();
+            const client = await this.getClient(location);
             let response: unknown;
             try {
                 response = await this.bounded(

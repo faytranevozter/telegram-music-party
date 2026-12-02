@@ -12,7 +12,7 @@ type SearchResult = {
 };
 
 type SearchType = 'song' | 'video';
-type RequestBody = { query?: unknown; type?: unknown };
+type RequestBody = { query?: unknown; type?: unknown; location?: unknown };
 type ApiRequest = IncomingMessage & { body?: unknown };
 type ApiResponse = ServerResponse & {
     status(code: number): ApiResponse;
@@ -27,10 +27,22 @@ const CACHE_MAX_ENTRIES = 500;
 const RATE_MAX_KEYS = 2_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT = 60;
+const DEFAULT_LOCATION = 'ID';
+const MAX_CLIENTS = 8;
+
+// Keep in sync with the backend's config/yt-music.ts. This function is
+// deployed independently, so it cannot import the backend's validator.
+const SEARCH_LOCATIONS = new Set([
+    'AE AR AT AU AZ BA BD BE BG BH BO BR BY CA CH CL CO CR CY CZ DE DK DO DZ',
+    'EC EE EG ES FI FR GB GE GH GR GT HK HN HR HU ID IE IL IN IQ IS IT JM JO',
+    'JP KE KH KR KW KZ LA LB LI LK LT LU LV LY MA ME MK MT MX MY NG NI NL NO',
+    'NP NZ OM PA PE PG PH PK PL PR PT PY QA RO RS RU SA SE SG SI SK SN SV TH',
+    'TN TR TW TZ UA UG US UY VE VN YE ZA ZW',
+].join(' ').split(' '));
 
 const cache = new Map<string, { expiresAt: number; results: SearchResult[] }>();
 const rateWindows = new Map<string, { start: number; count: number }>();
-let clientPromise: Promise<InstanceType<typeof YTMusic>> | undefined;
+const clients = new Map<string, Promise<InstanceType<typeof YTMusic>>>();
 
 function respond(res: ApiResponse, status: number, body: unknown): void {
     res.status(status).json(body);
@@ -177,14 +189,19 @@ function normalizeVideos(value: unknown): SearchResult[] {
     return results;
 }
 
-async function getClient(): Promise<InstanceType<typeof YTMusic>> {
-    if (!clientPromise) {
-        const client = new YTMusic();
-        clientPromise = client.initialize({ HL: 'en', GL: 'ID' }).then(() => client).catch((error) => {
-            clientPromise = undefined;
-            throw error;
-        });
+function getClient(location: string): Promise<InstanceType<typeof YTMusic>> {
+    const existing = clients.get(location);
+    if (existing) return existing;
+    if (clients.size >= MAX_CLIENTS) {
+        const oldest = clients.keys().next();
+        if (!oldest.done) clients.delete(oldest.value);
     }
+    const client = new YTMusic();
+    const clientPromise = client.initialize({ HL: 'en', GL: location }).then(() => client).catch((error) => {
+        if (clients.get(location) === clientPromise) clients.delete(location);
+        throw error;
+    });
+    clients.set(location, clientPromise);
     return clientPromise;
 }
 
@@ -246,9 +263,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         respondError(400, 'invalid_query');
         return;
     }
+    const rawLocation = requestBody.location;
+    const code = typeof rawLocation === 'string' ? rawLocation.trim() : '';
+    const location = rawLocation === undefined ? DEFAULT_LOCATION : code.toUpperCase();
+    if (rawLocation !== undefined && (!/^[A-Za-z]{2}$/.test(code) || !SEARCH_LOCATIONS.has(location))) {
+        respondError(400, 'invalid_location');
+        return;
+    }
 
     const now = Date.now();
-    const cacheKey = `${type}:${query.toLowerCase()}`;
+    const cacheKey = `${location}:${type}:${query.toLowerCase()}`;
     const cached = cache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
         respond(res, 200, { results: cached.results, requestId, cached: true });
@@ -259,7 +283,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     try {
         const raw = await Promise.race([
             (async () => {
-                const client = await getClient();
+                const client = await getClient(location);
                 return type === 'song' ? client.searchSongs(query) : client.searchVideos(query);
             })(),
             new Promise<never>((_, reject) => {

@@ -42,11 +42,20 @@ only the configured origin. HTTP tools without an Origin header can use the API.
 | `GET /room/setup` | Owner-only extension room ID and current invite code |
 | `GET /room/settings` | Web-only owner: current queue and search settings |
 | `POST /room/settings` | Web-only owner: nonempty partial settings object; returns all settings |
-| `POST /room/search` | `{query, type?}`; returns display metadata and a five-minute room/actor-scoped `selectionId` |
+| `POST /room/search` | `{query, type?, location?}`; returns display metadata and a five-minute room/actor-scoped `selectionId` |
 | `POST /room/requests` | `{selectionId, position}` (`end` or `next`) |
 | `POST /room/votes/next` | `{}` |
 | `POST /room/control` | `{action}`: play, pause, next, previous, radio, refresh, mute, unmute, volume-up, volume-down |
 | `POST /room/invite` | Web-only owner: `{mode}` (`enable`, `rotate`, `disable`) → `{url}` |
+
+For song and video searches, `location` can be a supported YouTube Music
+catalog code such as `ID`, `JP`, or `US`. For example:
+`{"query":"Daft Punk","type":"song","location":"JP"}`. Codes use ISO 3166-1
+alpha-2 format, are trimmed and case-insensitive, and must be in the [supported
+catalog list](../apps/backend/src/config/yt-music.ts). Invalid or unsupported
+codes return `400`. Omit `location` to use the provider's normal default.
+Location affects search results only; the host player still determines which
+tracks can play. The room must still allow video search to use `type: "video"`.
 
 Expect `400` for invalid bodies, `401` for invalid or revoked sessions, `403`
 for disallowed actions, `404` for missing invites or selections, `409` for

@@ -8,4 +8,9 @@ Deploy this directory as a **separate Vercel project**. Do not link it to the ex
 - Use a preview deploy (not `--prod`), then probe `/api/search` from the backend container without changing its environment. Send `Authorization: Bearer …` and JSON `{"query":"good life","type":"song"}`. Repeat with `"video"`. Videos use the YouTube Music catalog, not general YouTube search.
 - Compare exact IDs, cold and warm timings, and errors. Check unauthenticated access is refused. Test a disposable web room and Telegram before switching production. Separate the cache namespace at cutover; retain the old URL and credentials for rollback.
 
+The request accepts an optional `location` for songs and videos, for example
+`{"query":"good life","type":"song","location":"JP"}`. Codes are trimmed and
+case-insensitive. Unsupported codes return `400 invalid_location`. Omit the
+field to use the function's `YT_MUSIC_LOCATION`.
+
 Run local tests from this directory: `python -m pip install -r requirements.txt` and `python -m unittest -v`.

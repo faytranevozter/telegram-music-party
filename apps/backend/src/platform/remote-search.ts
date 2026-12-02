@@ -59,6 +59,7 @@ export async function searchRemote(
     config: RemoteSearchConfig,
     query: string,
     type: VideoSearchType,
+    location?: string,
 ): Promise<VideoSearchResult[]> {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -76,7 +77,7 @@ export async function searchRemote(
                     ? { 'x-vercel-protection-bypass': config.bypass }
                     : {}),
             },
-            body: JSON.stringify({ query, type }),
+            body: JSON.stringify({ query, type, location }),
         });
         const contentType = response.headers.get('content-type') ?? '';
         if (!contentType.toLowerCase().includes('application/json'))

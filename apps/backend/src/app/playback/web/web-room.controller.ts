@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ENV } from 'src/config/env';
+import { parseSearchLocation } from 'src/config/yt-music';
 import { WebRoomAccessService } from './web-room-access.service';
 import { WebRateLimitService } from './web-rate-limit.service';
 import { WebRoomService } from './web-room.service';
@@ -165,10 +166,23 @@ export class WebRoomController {
         @Body() value: unknown,
     ) {
         const { room, actor } = await this.authenticated(header, 'search');
-        const { query, type = 'song' } = fields(value, ['query', 'type']);
+        const {
+            query,
+            type = 'song',
+            location: rawLocation,
+        } = fields(value, ['query', 'type', 'location']);
         if (type !== 'song' && type !== 'video')
             throw new BadRequestException();
-        return this.rooms.search(room.id, actor, text(query, 3, 200), type);
+        const location = parseSearchLocation(rawLocation);
+        if (rawLocation !== undefined && !location)
+            throw new BadRequestException('Invalid search location');
+        return this.rooms.search(
+            room.id,
+            actor,
+            text(query, 3, 200),
+            type,
+            location,
+        );
     }
 
     @Post('room/requests')

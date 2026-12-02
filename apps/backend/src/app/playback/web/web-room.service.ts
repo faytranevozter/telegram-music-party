@@ -130,11 +130,16 @@ export class WebRoomService {
         actor: Actor,
         query: string,
         type: 'song' | 'video',
+        location?: string,
     ) {
         const room = await this.room(roomId);
         if (type === 'video' && !room.Feature?.allowVideoSearch)
             throw new ForbiddenException('Video search is disabled');
-        const songs = await this.searchProvider.searchSongs(query, type);
+        const songs = await this.searchProvider.searchSongs(
+            query,
+            type,
+            location,
+        );
         return Promise.all(
             songs.slice(0, 20).map(async (song) => {
                 const selectionId = randomUUID();

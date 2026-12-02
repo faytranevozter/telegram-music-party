@@ -8,8 +8,12 @@ const state = { songs: [], videos: [], failure: null };
 const originalLoad = Module._load;
 Module._load = function (name, ...args) {
     if (name === 'ytmusic-api') return class {
-        async initialize() {}
-        async searchSongs() { if (state.failure) throw state.failure; return state.songs; }
+        async initialize({ GL }) { this.location = GL; }
+        async searchSongs(query) {
+            if (state.failure) throw state.failure;
+            if (query === 'regional search') return [{ videoId: 'dQw4w9WgXcQ', name: this.location }];
+            return state.songs;
+        }
         async searchVideos() { if (state.failure) throw state.failure; return state.videos; }
     };
     return originalLoad.call(this, name, ...args);
@@ -85,4 +89,18 @@ test('rejects unsupported search types', async () => {
     assert.equal(result.statusCode, 400);
     assert.equal(result.body.error, 'invalid_type');
     assert.match(result.body.requestId, /^[0-9a-f-]{36}$/);
+});
+
+test('validates and isolates catalog locations', async () => {
+    process.env.SEARCH_API_TOKEN = 'test-secret-token';
+    const headers = { authorization: 'Bearer test-secret-token', 'content-type': 'application/json' };
+    const call = (location, type = 'song') => callHandler({ headers, body: { query: 'regional search', type, location } });
+    for (const location of [null, 'ZZ', 'US-CA', '']) {
+        assert.equal((await call(location)).body.error, 'invalid_location');
+    }
+    const [defaultSearch, japan] = await Promise.all([call(), call(' jp ')]);
+    assert.equal(defaultSearch.body.results[0].title, 'ID');
+    assert.equal(japan.body.results[0].title, 'JP');
+    assert.equal((await call('JP')).body.cached, true);
+    assert.equal((await call('ID')).body.results[0].title, 'ID');
 });

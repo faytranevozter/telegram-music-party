@@ -42,6 +42,7 @@ inherit it. GitHub deployment statuses and PR comments are enabled.
 `POST /api/search`, `Content-Type: application/json`, `Authorization: Bearer …`
 
 Request: `{ "query": "artist song", "type": "song" }` (type is optional, defaults to `song`; accepted values: `song`, `video`; normalized query is 3–200 characters).
+Optional `location` sets the catalog for either search type (for example, `"JP"`); it defaults to `ID`. Codes are trimmed and case-insensitive. Values outside the supported catalog list return `400 invalid_location`.
 Success: `{ "results": [{ "videoId", "title", "artistName", "channelName", "durationSeconds", "thumbnailUrl" }], "requestId", "cached" }`. Song results have artist metadata; video results have channel metadata.
 Provider errors are non-2xx and distinct from a successful empty `results` array.
 Responses never include query text, credentials, cookies, or provider exception details.

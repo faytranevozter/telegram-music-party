@@ -4,9 +4,9 @@ import { ENV } from '../config/env';
 import { YTMusicService, VideoSearchClient } from './yt-music.service';
 
 class TestService extends YTMusicService {
-    readonly initialize = jest.fn<Promise<VideoSearchClient>, []>();
-    protected createClient() {
-        return this.initialize();
+    readonly initialize = jest.fn<Promise<VideoSearchClient>, [string]>();
+    protected createClient(location: string) {
+        return this.initialize(location);
     }
 }
 
@@ -104,6 +104,35 @@ describe('song search availability', () => {
         }
         expect(songSearch).toHaveBeenCalledTimes(2);
     });
+    it('isolates concurrent results by requested location and reuses regional clients', async () => {
+        service.initialize.mockImplementation((location) =>
+            Promise.resolve({
+                search: videoSearch,
+                music: {
+                    search: () =>
+                        Promise.resolve({
+                            songs: {
+                                contents: [{ ...song(), title: location }],
+                            },
+                        }),
+                },
+            }),
+        );
+        const [japan, indonesia] = await Promise.all([
+            service.searchSongs('same query', 'song', 'JP'),
+            service.searchSongs('same query', 'song', 'ID'),
+        ]);
+        expect(japan[0].title).toBe('JP');
+        expect(indonesia[0].title).toBe('ID');
+        expect(await service.searchSongs('SAME QUERY', 'song', 'JP')).toEqual(
+            japan,
+        );
+        await service.searchSongs('another query', 'video', 'JP');
+        expect(videoSearch).toHaveBeenCalledWith('another query', {
+            type: 'video',
+        });
+        expect(service.initialize.mock.calls).toEqual([['JP'], ['ID']]);
+    });
     it('caches remote results across normalized repeated queries', async () => {
         ENV.REMOTE_SEARCH.enabled = true;
         ENV.REMOTE_SEARCH.url = 'https://search.example/api/search';
@@ -129,6 +158,25 @@ describe('song search availability', () => {
         jest.advanceTimersByTime(60_000);
         expect(await service.searchSongs('hello world')).toEqual(results);
         expect(http).toHaveBeenCalledTimes(1);
+        expect(await service.searchSongs('hello world', 'song', 'ID')).toEqual(
+            results,
+        );
+        expect(await service.searchSongs('hello world', 'video', 'JP')).toEqual(
+            results,
+        );
+        expect(http.mock.calls.map(([, options]) => options?.body)).toEqual([
+            JSON.stringify({ query: 'Hello World', type: 'song' }),
+            JSON.stringify({
+                query: 'hello world',
+                type: 'song',
+                location: 'ID',
+            }),
+            JSON.stringify({
+                query: 'hello world',
+                type: 'video',
+                location: 'JP',
+            }),
+        ]);
     });
     it('searches ordinary videos when requested and caches them separately', async () => {
         videoSearch.mockResolvedValue({

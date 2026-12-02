@@ -9,6 +9,7 @@ from time import monotonic
 
 import requests
 from ytmusicapi import YTMusic
+from ytmusicapi.constants import SUPPORTED_LOCATIONS
 
 
 FILTERS = {"song": "songs", "video": "videos"}
@@ -67,8 +68,9 @@ def normalize(rows, kind):
     return results
 
 
-def search(query, kind):
-    location = os.getenv("YT_MUSIC_LOCATION", "ID")
+def search(query, kind, location=None):
+    if location is None:
+        location = os.getenv("YT_MUSIC_LOCATION", "ID")
     language = os.getenv("YT_MUSIC_LANG", "en")
     with SearchSession() as session:
         client = YTMusic(location=location, language=language, requests_session=session)
@@ -109,11 +111,18 @@ class handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.respond(400, {"error": "invalid_request"})
 
+        location = None
+        if "location" in data:
+            code = clean(data["location"])
+            location = code.upper()
+            if not re.fullmatch(r"[A-Za-z]{2}", code) or location not in SUPPORTED_LOCATIONS:
+                return self.respond(400, {"error": "invalid_location"})
+
         if not slots.acquire(blocking=False):
             return self.respond(503, {"error": "provider_busy"})
         start = monotonic()
         try:
-            status, response = 200, {"results": search(query, kind)}
+            status, response = 200, {"results": search(query, kind, location)}
         except requests.Timeout:
             status, response = 504, {"error": "provider_timeout"}
         except requests.HTTPError as error:
