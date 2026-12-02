@@ -460,6 +460,16 @@ export class PlaybackTelegramController {
                     !WEB_GUEST_CONFIG_KEYS.includes(key),
             ).map((key) => [this.configNumberButton(feature, key)]),
             ...(ENV.WEB_ROOMS.enabled && this.webAccess
+                ? [
+                      [
+                          this.styledButton(
+                              'Open web room as host',
+                              'config:web:host',
+                          ),
+                      ],
+                  ]
+                : []),
+            ...(ENV.WEB_ROOMS.enabled && this.webAccess
                 ? shareCode
                     ? [
                           [
@@ -1610,7 +1620,10 @@ export class PlaybackTelegramController {
     ) {
         const [action, rawKey, rawValue] = ctx.match[1].split(':');
         const { chatId, threadId } = this.getCallbackLocation(ctx);
-        if (!(await this.ensureConfigAdmin(ctx, chatId))) {
+        const isAdmin = await this.ensureConfigAdmin(ctx, chatId).catch(
+            () => false,
+        );
+        if (!isAdmin) {
             await ctx.answerCbQuery('Admin only');
             return;
         }
@@ -1627,6 +1640,49 @@ export class PlaybackTelegramController {
         if (action === 'web') {
             if (!this.webAccess || !ENV.WEB_ROOMS.enabled || !ctx.from?.id) {
                 await ctx.answerCbQuery('Web invites unavailable');
+                return;
+            }
+            if (rawKey === 'host' && !rawValue && room.chatId) {
+                const name = [ctx.from.first_name, ctx.from.last_name]
+                    .filter(Boolean)
+                    .join(' ')
+                    .replace(/\p{Cc}/gu, '');
+                const nickname =
+                    [...name.trim()].slice(0, 32).join('').trim() ||
+                    'Telegram host';
+                const code = await this.webAccess
+                    .issueTelegramHostLink(
+                        room.id,
+                        room.chatId,
+                        ctx.from.id,
+                        nickname,
+                    )
+                    .catch(() => null);
+                if (!code) {
+                    await ctx.answerCbQuery(
+                        'Could not create a host link. Try again.',
+                    );
+                    return;
+                }
+                try {
+                    await ctx.telegram.sendMessage(
+                        ctx.from.id,
+                        `Open as host: ${ENV.WEB_ROOMS.origin}/#host=${code}\n\nThis link works once and expires in 5 minutes. Keep it private.`,
+                        {
+                            link_preview_options: { is_disabled: true },
+                            protect_content: true,
+                        },
+                    );
+                } catch {
+                    await this.webAccess
+                        .discardTelegramHostLink(code)
+                        .catch(() => undefined);
+                    await ctx.answerCbQuery(
+                        'Start the bot privately, then try again.',
+                    );
+                    return;
+                }
+                await ctx.answerCbQuery('Host link sent privately');
                 return;
             }
             if (

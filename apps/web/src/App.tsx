@@ -20,6 +20,8 @@ export function App({ origin }: { origin?: string }) {
     const [busy, setBusy] = useState(false);
     const generation = useRef(0);
     const invite = readInvite(hash);
+    const hostEntry = hash.startsWith('#host=');
+    const hostCode = /^#host=([A-Za-z0-9_-]{32})$/.exec(hash)?.[1];
     const session = active?.hash === hash ? active.session : null;
 
     useEffect(() => {
@@ -33,6 +35,12 @@ export function App({ origin }: { origin?: string }) {
         window.addEventListener('hashchange', changed);
         return () => window.removeEventListener('hashchange', changed);
     }, []);
+
+    useEffect(() => {
+        if (hostEntry && location.hash === hash) {
+            history.replaceState(history.state, '', location.pathname + location.search);
+        }
+    }, [hash, hostEntry]);
 
     useEffect(() => {
         if (!invite || !saved || session || !api) return;
@@ -62,11 +70,34 @@ export function App({ origin }: { origin?: string }) {
         } finally { if (attempt === generation.current) setBusy(false); }
     }
 
+    async function openTelegramHost() {
+        if (!api || !hostCode || busy) return;
+        const attempt = ++generation.current;
+        setBusy(true);
+        setError('');
+        try {
+            const joined = await api.openTelegramHost(hostCode);
+            if (attempt !== generation.current || location.hash) return;
+            const next: StoredSession = { token: joined.token, expiresAt: joined.expiresAt, inviteKey: null, origin: api.origin, telegramHost: true };
+            saveSession(storage, next);
+            setSaved(next);
+            setHash('');
+            setActive({ session: next, hash: '' });
+        } catch {
+            if (attempt !== generation.current || location.hash) return;
+            setHash('#host=');
+        } finally {
+            if (attempt === generation.current) setBusy(false);
+        }
+    }
+
     function close(token: string, revoked = false) {
         clearSession(storage, token);
         setSaved((value) => value?.token === token ? null : value);
         setActive((value) => value?.session.token === token ? null : value);
-        if (revoked) setError('Your room session ended. Ask the host for a current invite.');
+        if (revoked) setError(session?.telegramHost
+            ? 'Your host session ended. Open /config in Telegram to request a new host link.'
+            : 'Your room session ended. Ask the host for a current invite.');
     }
 
     return <div className="frame">
@@ -89,11 +120,14 @@ export function App({ origin }: { origin?: string }) {
                         </ol>
                     </section>}
                     <section className="card border border-base-300 bg-base-100" aria-labelledby="entry-form-title"><div className="card-body gap-4">
-                        {hash ? <h1 id="entry-form-title">{invite ? 'Join the room' : 'Invite unavailable'}</h1> : <h2 id="entry-form-title">Start a room</h2>}
-                        <p className="text-base-content/75">{invite ? 'Pick a nickname to join the shared queue. No Telegram account needed.' : hash ? 'You’ll need a current invite from the host.' : 'Give your room a name and choose how friends will see you.'}</p>
+                        {hash ? <h1 id="entry-form-title">{hostEntry ? 'Open the room as host' : invite ? 'Join the room' : 'Invite unavailable'}</h1> : <h2 id="entry-form-title">Start a room</h2>}
+                        {!hostEntry && <p className="text-base-content/75">{invite ? 'Pick a nickname to join the shared queue. No Telegram account needed.' : hash ? 'You’ll need a current invite from the host.' : 'Give your room a name and choose how friends will see you.'}</p>}
                         {!api ? <p role="alert">This build doesn’t have a party server configured.</p> : <>
                             {!hash && saved && saved.expiresAt > Date.now() && <button type="button" className="btn btn-outline" onClick={() => setActive({ session: saved, hash })}>Resume room</button>}
-                            {hash && !invite ? <p role="alert">This invite link is invalid. Ask the host for a new one.</p> :
+                            {hostEntry ? (hostCode
+                                ? <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void openTelegramHost()}>{busy ? 'Opening room…' : 'Continue as host'}</button>
+                                : <p role="alert">This host link is unavailable. Open /config in Telegram to request a new link.</p>) :
+                            hash && !invite ? <p role="alert">This invite link is invalid. Ask the host for a new one.</p> :
                                 <form onSubmit={enter}>
                                     {!invite && <label>Room name<input className="input input-bordered w-full" id="room-name" required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} /></label>}
                                     <label>Nickname<input className="input input-bordered w-full" id="nickname" required maxLength={64} value={nickname} onChange={(event) => setNickname(event.target.value)} /></label>

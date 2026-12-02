@@ -7,6 +7,9 @@ import { Prisma, type Room } from '@prisma/client';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from 'src/platform/prisma.service';
 import type { Actor } from '../core/actor';
+import { telegramIdFromUserRef, telegramUserRef } from '../core/user-ref';
+import { TelegramNotifier } from '../telegram-notifier';
+import { TelegramHostLinkService } from './telegram-host-link.service';
 import { WebSession } from './web-session';
 
 export type InviteMode = 'enable' | 'rotate' | 'disable';
@@ -21,6 +24,7 @@ export type OwnerSessionResult = SessionResult & {
 };
 
 const DAY = 86_400_000;
+const telegramHostSessionMs = 8 * 60 * 60_000;
 const newCode = () => randomBytes(24).toString('base64url');
 const codeVersion = (code: string) =>
     createHash('sha256').update(code).digest('hex');
@@ -36,6 +40,8 @@ export class WebRoomAccessService {
     constructor(
         private readonly prisma: PrismaService,
         private readonly sessions: WebSession,
+        private readonly hostLinks: TelegramHostLinkService,
+        private readonly telegram: TelegramNotifier,
     ) {}
 
     async join(shareCode: string, nickname: string): Promise<SessionResult> {
@@ -81,9 +87,57 @@ export class WebRoomAccessService {
         });
     }
 
+    issueTelegramHostLink(
+        roomId: string,
+        telegramChatId: string,
+        userId: number,
+        nickname: string,
+    ) {
+        return this.hostLinks.issue({
+            roomId,
+            telegramChatId,
+            userId,
+            nickname,
+        });
+    }
+
+    discardTelegramHostLink(code: string) {
+        return this.hostLinks.discard(code);
+    }
+
+    async openTelegramHost(code: string): Promise<SessionResult> {
+        const link = await this.hostLinks.consume(code);
+        if (!link) throw new UnauthorizedException();
+        const room = await this.prisma.room.findUnique({
+            where: { id: link.roomId },
+        });
+        if (
+            !room ||
+            room.chatId !== link.telegramChatId ||
+            !(await this.telegram.isRoomAdmin(link.telegramChatId, link.userId))
+        )
+            throw new UnauthorizedException();
+        const expiresAt = Date.now() + telegramHostSessionMs;
+        const token = this.sessions.sign({
+            roomId: room.id,
+            userRef: telegramUserRef(link.userId),
+            nickname: link.nickname,
+            inviteVersion: null,
+            telegramChatId: link.telegramChatId,
+            exp: expiresAt,
+        });
+        return { token, expiresAt, room: { name: room.name } };
+    }
+
     async authenticate(
         token: string,
-    ): Promise<{ room: Room; actor: Actor; expiresAt: number }> {
+        options?: { admittedObserver?: true },
+    ): Promise<{
+        room: Room;
+        actor: Actor;
+        expiresAt: number;
+        telegramHost?: true;
+    }> {
         const claims = this.sessions.verify(token);
         if (!claims) throw new UnauthorizedException();
         const room = await this.prisma.room.findUnique({
@@ -91,6 +145,22 @@ export class WebRoomAccessService {
         });
         if (!room || claims.exp <= Date.now())
             throw new UnauthorizedException();
+        const telegramHost = claims.telegramChatId !== undefined;
+        if (telegramHost) {
+            const userId = Number(telegramIdFromUserRef(claims.userRef));
+            if (
+                room.chatId !== claims.telegramChatId ||
+                !Number.isSafeInteger(userId) ||
+                userId <= 0 ||
+                (!options?.admittedObserver &&
+                    !(await this.telegram.isRoomAdmin(
+                        claims.telegramChatId,
+                        userId,
+                    ))) ||
+                claims.exp <= Date.now()
+            )
+                throw new UnauthorizedException();
+        }
         const owner =
             claims.inviteVersion === null &&
             room.chatId === null &&
@@ -99,15 +169,17 @@ export class WebRoomAccessService {
             claims.inviteVersion !== null &&
             room.shareCode !== null &&
             codeVersion(room.shareCode) === claims.inviteVersion;
-        if (!owner && !guest) throw new UnauthorizedException();
+        if (!owner && !guest && !telegramHost)
+            throw new UnauthorizedException();
         return {
             room,
             expiresAt: claims.exp,
+            ...(telegramHost ? { telegramHost: true as const } : {}),
             actor: {
                 userRef: claims.userRef,
                 displayName: claims.nickname,
                 source: 'web',
-                isAdmin: () => Promise.resolve(owner),
+                isAdmin: () => Promise.resolve(owner || telegramHost),
             },
         };
     }

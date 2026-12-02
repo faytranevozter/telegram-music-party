@@ -26,8 +26,16 @@ Telegram room admins can enable, resend, rotate or disable an invite in
 fragment and submit its code in the request body; don't log invite codes,
 bearer tokens or owner setup details. Guest tokens expire after 24 hours and
 are revoked on invite rotation or disablement. Web-only owner tokens last 30
-days, survive invite rotation and cannot be recovered if lost. Existing rooms
-have web access off until explicitly enabled.
+days, survive invite rotation and cannot be recovered if lost. Guest access in
+Telegram rooms is off until an admin enables it.
+
+To control an existing Telegram room from the browser, open `/config` in the
+registered chat or topic and choose **Open web room as host**. The bot sends
+the admin a private, single-use link that expires after five minutes, even if
+guest invites are off. The browser session lasts eight hours and requires
+continued Telegram admin access. Open **Room info & settings** in the browser
+to edit the room or manage guest invites. Changes apply to the same room as
+Telegram’s `/config`, and the extension keeps playing for that room.
 
 All paths below are under `/api/web/v1`. The room is derived from the bearer
 token for all `/room` endpoints. Browser HTTP and observer connections accept
@@ -37,16 +45,17 @@ only the configured origin. HTTP tools without an Origin header can use the API.
 |---|---|
 | `POST /rooms/join` | `{shareCode, nickname}` → token, expiry (epoch ms), room name |
 | `POST /rooms` | `{name, nickname}` → owner session plus invite code and extension room ID |
+| `POST /rooms/telegram-host` | `{code}` → Telegram host session; expired, used, or unauthorized links return `401` |
 | `GET /room` | Room name, role, queue, current track, player availability and capabilities |
 | `GET /room/autoplay` | Read-only preview of up to five upcoming non-requested player tracks; `{status: 'ok', tracks: [{videoId, title, artist}]}` or `{status: 'offline' \| 'unavailable' \| 'timeout'}`. Hosts and guests can read it; 20 reads per actor per minute. |
-| `GET /room/setup` | Owner-only extension room ID and current invite code |
-| `GET /room/settings` | Web-only owner: current queue and search settings |
-| `POST /room/settings` | Web-only owner: nonempty partial settings object; returns all settings |
+| `GET /room/setup` | Host-only extension room ID and current guest invite code |
+| `GET /room/settings` | Host-only: current room settings |
+| `POST /room/settings` | Host-only: nonempty partial settings object; returns all settings |
 | `POST /room/search` | `{query, type?, location?}`; returns display metadata and a five-minute room/actor-scoped `selectionId` |
 | `POST /room/requests` | `{selectionId, position}` (`end` or `next`) |
 | `POST /room/votes/next` | `{}` |
 | `POST /room/control` | `{action}`: play, pause, next, previous, radio, refresh, mute, unmute, volume-up, volume-down |
-| `POST /room/invite` | Web-only owner: `{mode}` (`enable`, `rotate`, `disable`) → `{url}` |
+| `POST /room/invite` | Host-only: `{mode}` (`enable`, `rotate`, `disable`) → `{url}` |
 
 For song and video searches, `location` can be a supported YouTube Music
 catalog code such as `ID`, `JP`, or `US`. For example:
@@ -72,7 +81,11 @@ Settings are `maxQueueSize` and `minimumVotes` (integers from 1 through
 `allowVideoSearch`. Unknown fields and invalid values are rejected without
 applying any changes. Guests cannot read or edit this settings object. A
 successful update publishes fresh room snapshots so connected guests receive
-updated capabilities. Telegram room settings remain managed through `/config`.
+updated capabilities. Playback permission flags are `nextCommand`,
+`previousCommand`, `radioCommand`, `refreshCommand`, `muteCommand`,
+`unmuteCommand`, and `volumeCommand`. `nextOnlyAdmin`, `previousOnlyAdmin`,
+`radioOnlyAdmin`, and `refreshOnlyAdmin` restrict the corresponding enabled
+controls to admins. These flags are booleans.
 
 Web-room hosts can choose **Search region** in **Room settings**. In the API,
 `GET /room/settings` includes the current `searchLocation` and the supported

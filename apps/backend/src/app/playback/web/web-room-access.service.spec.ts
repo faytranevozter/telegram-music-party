@@ -27,6 +27,8 @@ function setup(chatId: string | null = '-100') {
     const service = new WebRoomAccessService(
         { room: store } as unknown as PrismaService,
         session,
+        {} as never,
+        {} as never,
     );
     return { room, service, session, store };
 }

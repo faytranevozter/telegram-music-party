@@ -193,6 +193,59 @@ it('denies invite management to a regular group member', async () => {
     expect(ctx.answerCbQuery).toHaveBeenCalledWith('Admin only');
 });
 
+it.each(['administrator', 'member'] as const)(
+    'only DMs the topic host link to an authorized %s',
+    async (status) => {
+        jest.replaceProperty(ENV, 'WEB_ROOMS', {
+            enabled: true,
+            origin: 'https://party.example',
+            secret: Buffer.alloc(32),
+        });
+        const issueTelegramHostLink = jest.fn().mockResolvedValue('host-code');
+        const setInvite = jest.fn();
+        const { controller, playback } = buildController({
+            webAccess: {
+                issueTelegramHostLink,
+                setInvite,
+            } as unknown as WebRoomAccessService,
+        });
+        playback.getRoomByChatId.mockResolvedValue({
+            id: 'topic-room',
+            chatId: '-100',
+            shareCode: null,
+            Feature: {},
+        });
+        const { ctx } = groupContext({ status });
+        ctx.match = ['', 'web:host'];
+        ctx.callbackQuery = {
+            message: { chat: { id: -100 }, message_thread_id: 42 },
+        };
+        const sendMessage = jest.fn().mockResolvedValue(undefined);
+        ctx.telegram.sendMessage = sendMessage;
+        await controller.updateConfig(ctx);
+        expect(ctx.reply).not.toHaveBeenCalled();
+        expect(setInvite).not.toHaveBeenCalled();
+        if (status === 'member') {
+            expect(issueTelegramHostLink).not.toHaveBeenCalled();
+            expect(sendMessage).not.toHaveBeenCalled();
+            expect(ctx.answerCbQuery).toHaveBeenCalledWith('Admin only');
+            return;
+        }
+        expect(playback.getRoomByChatId).toHaveBeenCalledWith('-100', 42);
+        expect(issueTelegramHostLink).toHaveBeenCalledWith(
+            'topic-room',
+            '-100',
+            7,
+            expect.any(String),
+        );
+        expect(sendMessage).toHaveBeenCalledWith(
+            7,
+            expect.stringContaining('https://party.example/#host=host-code'),
+            expect.objectContaining({ protect_content: true }),
+        );
+    },
+);
+
 it('publishes room changes when Telegram configuration changes', async () => {
     const roomChanged = jest.fn();
     const { controller, playback } = buildController({

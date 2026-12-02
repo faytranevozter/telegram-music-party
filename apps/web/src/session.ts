@@ -1,4 +1,4 @@
-export type StoredSession = { token: string; expiresAt: number; inviteKey: string | null; origin: string };
+export type StoredSession = { token: string; expiresAt: number; inviteKey: string | null; origin: string; telegramHost?: true };
 const key = 'ytparty-room-session';
 
 export function readInvite(hash: string): string | null {

@@ -8,17 +8,32 @@ import { parseSearchLocation } from 'src/config/yt-music';
 import { PlaybackGateway } from '../playback.gateway';
 import { isRequesterDisplay } from '../core/requester-display';
 
+const booleanFields = {
+    playNextCommand: true,
+    allowVideoSearch: true,
+    syncedLyrics: true,
+    nextCommand: true,
+    nextOnlyAdmin: true,
+    previousCommand: true,
+    previousOnlyAdmin: true,
+    radioCommand: true,
+    radioOnlyAdmin: true,
+    refreshCommand: true,
+    refreshOnlyAdmin: true,
+    muteCommand: true,
+    unmuteCommand: true,
+    volumeCommand: true,
+} as const;
+
 const select = {
+    ...booleanFields,
     maxQueueSize: true,
     minimumVotes: true,
-    playNextCommand: true,
     dailyPlayNextLimit: true,
-    allowVideoSearch: true,
     searchLocation: true,
     guestRequestLimit: true,
     guestRequestPeriodMinutes: true,
     requesterDisplay: true,
-    syncedLyrics: true,
 } as const;
 export type RoomSettings = Pick<
     import('@prisma/client').Feature,
@@ -59,11 +74,7 @@ export class WebRoomSettingsService {
                 data.searchLocation = location ?? null;
             } else if (key === 'requesterDisplay') {
                 if (!isRequesterDisplay(field)) throw new BadRequestException();
-            } else if (
-                key === 'playNextCommand' ||
-                key === 'allowVideoSearch' ||
-                key === 'syncedLyrics'
-            ) {
+            } else if (Object.hasOwn(booleanFields, key)) {
                 if (typeof field !== 'boolean') throw new BadRequestException();
             } else {
                 const min =

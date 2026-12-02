@@ -42,6 +42,7 @@ suite('shared web room HTTP and observer contract', () => {
         Promise<void>,
         Parameters<TelegramNotifier['sendPlaybackNotification']>
     >();
+    const isRoomAdmin = jest.fn<Promise<boolean>, [string, number]>();
 
     beforeAll(async () => {
         if (!process.env.DATABASE_URL || !process.env.REDIS_URL)
@@ -60,6 +61,7 @@ suite('shared web room HTTP and observer contract', () => {
             .overrideProvider(TelegramNotifier)
             .useValue({
                 sendMessage: jest.fn(),
+                isRoomAdmin,
                 sendPlaybackNotification: telegramNotifications,
             })
             .compile();
@@ -125,6 +127,150 @@ suite('shared web room HTTP and observer contract', () => {
         const store = app.get<Keyv>('KEYV_CACHE').store as KeyvRedis<unknown>;
         const digest = createHash('sha256').update('127.0.0.1').digest('hex');
         await store.client.del(`ytparty:web-limit:entry:${digest}`);
+    });
+
+    it('exchanges a Telegram host link once and rechecks admin access', async () => {
+        const access = app.get(WebRoomAccessService);
+        const playback = app.get(PlaybackService);
+        const hostRoomId = randomUUID();
+        await playback.addRoom(hostRoomId, '-1001234', 42, 'Hosted room');
+        await playback.setFeature(hostRoomId, 'nextCommand', true);
+        await playback.setFeature(hostRoomId, 'nextOnlyAdmin', true);
+        const issue = () =>
+            access.issueTelegramHostLink(
+                hostRoomId,
+                '-1001234',
+                17,
+                'Topic admin',
+            );
+        const exchange = (code: string) =>
+            route('rooms/telegram-host', { code });
+        const player = io(base, {
+            transports: ['websocket'],
+            autoConnect: false,
+            reconnection: false,
+        });
+        try {
+            isRoomAdmin.mockResolvedValue(false);
+            expect((await exchange(await issue())).status).toBe(401);
+            isRoomAdmin.mockResolvedValue(true);
+            const code = await issue();
+            expect(
+                (
+                    await route('rooms/join', {
+                        shareCode: code,
+                        nickname: 'Guest',
+                    })
+                ).status,
+            ).toBe(404);
+            const responses = await Promise.all([
+                exchange(code),
+                exchange(code),
+            ]);
+            expect(responses.map(({ status }) => status).sort()).toEqual([
+                201, 401,
+            ]);
+            const { token } = (await responses
+                .find(({ ok }) => ok)!
+                .json()) as { token: string };
+            const { actor } = await access.authenticate(token);
+            expect(actor).toMatchObject({
+                userRef: 'telegram:17',
+                source: 'web',
+            });
+            expect(isRoomAdmin).toHaveBeenCalledWith('-1001234', 17);
+            const state = (await (
+                await route('room', undefined, token)
+            ).json()) as {
+                role: string;
+                telegramHost: boolean;
+                capabilities: { controls: string[] };
+            };
+            expect(state).toMatchObject({ role: 'owner', telegramHost: true });
+            expect(state.capabilities.controls).toContain('next');
+            expect(
+                await (await route('room/setup', undefined, token)).json(),
+            ).toEqual({ roomId: hostRoomId, shareCode: null });
+            const settings = await route('room/settings', undefined, token);
+            expect(settings.status).toBe(200);
+            expect(await settings.json()).toMatchObject({
+                nextOnlyAdmin: true,
+            });
+            expect(
+                (
+                    await route(
+                        'room/settings',
+                        {
+                            minimumVotes: 3,
+                            radioCommand: true,
+                            radioOnlyAdmin: true,
+                        },
+                        token,
+                    )
+                ).status,
+            ).toBe(201);
+            expect(
+                (await playback.getRoomByChatId('-1001234', 42))?.Feature,
+            ).toMatchObject({
+                minimumVotes: 3,
+                radioCommand: true,
+                radioOnlyAdmin: true,
+            });
+            const invite = await route(
+                'room/invite',
+                { mode: 'enable' },
+                token,
+            );
+            expect(invite.status).toBe(201);
+            const { url } = (await invite.json()) as { url: string };
+            const shareCode = new URL(url).hash.slice(1);
+            const joined = await route('rooms/join', {
+                shareCode,
+                nickname: 'Guest',
+            });
+            expect(joined.status).toBe(201);
+            const { token: guest } = (await joined.json()) as { token: string };
+            expect(
+                (await route('room/settings', undefined, guest)).status,
+            ).toBe(403);
+            expect(
+                (await route('room/settings', { minimumVotes: 9 }, guest))
+                    .status,
+            ).toBe(403);
+            expect(
+                (await route('room/invite', { mode: 'disable' }, guest)).status,
+            ).toBe(403);
+            expect(
+                (await route('room/invite', { mode: 'disable' }, token)).status,
+            ).toBe(201);
+            expect((await route('room', undefined, guest)).status).toBe(401);
+            const admitted = event(player, 'joined');
+            player.connect().emit('join', {
+                id: hostRoomId,
+                fingerprint: 'telegram-host-player',
+                browser: 'Test',
+            });
+            await admitted;
+            const next = event(player, 'next');
+            expect(
+                (await route('room/control', { action: 'next' }, token)).status,
+            ).toBe(201);
+            await next;
+            isRoomAdmin.mockResolvedValue(false);
+            expect(
+                (await route('room/settings', { minimumVotes: 9 }, token))
+                    .status,
+            ).toBe(401);
+            expect(
+                (await route('room/control', { action: 'next' }, token)).status,
+            ).toBe(401);
+        } finally {
+            player.disconnect();
+            await app
+                .get(PrismaService)
+                .room.delete({ where: { id: hostRoomId } });
+            isRoomAdmin.mockReset();
+        }
     });
 
     it('shares requests with Telegram and streams player state until the invite is rotated', async () => {

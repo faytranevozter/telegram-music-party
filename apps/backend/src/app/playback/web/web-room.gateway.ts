@@ -15,6 +15,7 @@ type Observer = {
     roomId: string;
     token: string;
     timer: ReturnType<typeof setTimeout>;
+    adminTimer?: ReturnType<typeof setInterval>;
     revision: number;
     running: boolean;
 };
@@ -82,7 +83,9 @@ export class WebRoomGateway
                 for (const [socket, observer] of this.observers) {
                     if (observer.roomId !== roomId) continue;
                     void this.access
-                        .authenticate(observer.token)
+                        .authenticate(observer.token, {
+                            admittedObserver: true,
+                        })
                         .then(({ room, actor }) => {
                             if (
                                 socket.connected &&
@@ -107,16 +110,26 @@ export class WebRoomGateway
             return;
         }
         try {
-            const { room, expiresAt } = await this.access.authenticate(token);
+            const { room, expiresAt, telegramHost } =
+                await this.access.authenticate(token);
             if (!socket.connected) return;
             const timer = this.expire(socket, expiresAt);
-            const observer = {
+            const observer: Observer = {
                 roomId: room.id,
                 token,
                 timer,
                 revision: 0,
                 running: false,
             };
+            if (telegramHost) {
+                // Playback updates can arrive in bursts; recheck Telegram separately.
+                observer.adminTimer = setInterval(() => {
+                    void this.access
+                        .authenticate(token)
+                        .catch(() => socket.disconnect());
+                }, 30_000);
+                observer.adminTimer.unref();
+            }
             this.observers.set(socket, observer);
             this.refresh(socket, observer);
         } catch {
@@ -158,13 +171,16 @@ export class WebRoomGateway
             const revision = observer.revision;
             const { room, actor } = await this.access.authenticate(
                 observer.token,
+                { admittedObserver: true },
             );
             const state = await this.state.snapshot(room.id, actor);
             if (!state) {
                 socket.disconnect();
                 return;
             }
-            await this.access.authenticate(observer.token);
+            await this.access.authenticate(observer.token, {
+                admittedObserver: true,
+            });
             if (!socket.connected) return;
             if (revision !== observer.revision) continue;
             // Refresh the clock after auth; a sample may have arrived during the DB reads.
@@ -188,7 +204,10 @@ export class WebRoomGateway
 
     handleDisconnect(socket: Socket) {
         const observer = this.observers.get(socket);
-        if (observer) clearTimeout(observer.timer);
+        if (observer) {
+            clearTimeout(observer.timer);
+            clearInterval(observer.adminTimer);
+        }
         this.observers.delete(socket);
     }
 

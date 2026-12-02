@@ -16,6 +16,7 @@ export type LyricsResult =
     | { status: 'waiting' | 'disabled' };
 export type RoomState = {
     name: string; role: 'owner' | 'guest'; queue: Track[]; playerOnline: boolean;
+    telegramHost?: true;
     playbackClock?: PlaybackClock;
     timelineClock?: PlaybackClock;
     syncedLyrics?: boolean;
@@ -27,7 +28,8 @@ export type RoomState = {
 export type Selection = Track & {selectionId: string; artistName: string | null; channelName: string | null; thumbnailUrl: string | null; durationSeconds: number | null};
 type Admission = { token: string; expiresAt: number; room: {name: string} };
 export type Setup = { roomId: string; shareCode: string | null };
-export type RoomSettings = { maxQueueSize: number; minimumVotes: number; playNextCommand: boolean; dailyPlayNextLimit: number; allowVideoSearch: boolean; searchLocation?: string | null; guestRequestLimit: number; guestRequestPeriodMinutes: number; requesterDisplay?: RequesterDisplay; syncedLyrics?: boolean };
+export type PlaybackSetting = 'nextCommand' | 'nextOnlyAdmin' | 'previousCommand' | 'previousOnlyAdmin' | 'radioCommand' | 'radioOnlyAdmin' | 'refreshCommand' | 'refreshOnlyAdmin' | 'muteCommand' | 'unmuteCommand' | 'volumeCommand';
+export type RoomSettings = { maxQueueSize: number; minimumVotes: number; playNextCommand: boolean; dailyPlayNextLimit: number; allowVideoSearch: boolean; searchLocation?: string | null; guestRequestLimit: number; guestRequestPeriodMinutes: number; requesterDisplay?: RequesterDisplay; syncedLyrics?: boolean } & Partial<Record<PlaybackSetting, boolean>>;
 
 export class ApiError extends Error {
     constructor(readonly http: number, readonly status?: string, readonly retryAt?: number) { super(`Room request failed (${http})`); }
@@ -54,6 +56,7 @@ export function createWebApi(origin: string, transport: typeof fetch = fetch) {
         origin,
         join: (shareCode: string, nickname: string) => request<Admission>('rooms/join', undefined, { shareCode, nickname }),
         create: (name: string, nickname: string) => request<Admission & Setup>('rooms', undefined, { name, nickname }),
+        openTelegramHost: (code: string) => request<Admission>('rooms/telegram-host', undefined, { code }),
         state: (token: string, signal?: AbortSignal) => request<RoomState>('room', token, undefined, signal),
         autoplay: (token: string, signal?: AbortSignal) => request<AutoplayPreviewResult>('room/autoplay', token, undefined, signal),
         lyrics: (token: string, signal?: AbortSignal) => request<LyricsResult>('room/lyrics', token, undefined, signal),

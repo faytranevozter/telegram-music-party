@@ -103,6 +103,19 @@ export class WebRoomController {
         );
     }
 
+    @Post('rooms/telegram-host')
+    @Header('Cache-Control', 'no-store')
+    async openTelegramHost(@Body() value: unknown, @Req() request: Request) {
+        const { code } = fields(value, ['code']);
+        await this.limits.require(
+            'entry',
+            request.socket.remoteAddress ?? 'unknown',
+            10,
+        );
+        if (typeof code !== 'string') throw new BadRequestException();
+        return this.access.openTelegramHost(code);
+    }
+
     @Get('room')
     @Header('Cache-Control', 'no-store')
     async get(@Headers('authorization') header: string | undefined) {

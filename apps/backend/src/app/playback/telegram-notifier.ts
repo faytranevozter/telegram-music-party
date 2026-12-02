@@ -12,6 +12,26 @@ import { escapeHtml } from 'src/helpers/util';
 export class TelegramNotifier {
     constructor(@InjectBot() private readonly bot: Telegraf<Context>) {}
 
+    async isRoomAdmin(chatId: string, userId: number): Promise<boolean> {
+        if (!chatId.startsWith('-')) return chatId === String(userId);
+        try {
+            // Telegraf's node-fetch transport accepts native signals, but its types use a shim.
+            const signal = AbortSignal.timeout(5000) as unknown as NonNullable<
+                Parameters<typeof this.bot.telegram.callApi>[2]
+            >['signal'];
+            const member = await this.bot.telegram.callApi(
+                'getChatMember',
+                { chat_id: chatId, user_id: userId },
+                { signal },
+            );
+            return (
+                member.status === 'administrator' || member.status === 'creator'
+            );
+        } catch {
+            return false;
+        }
+    }
+
     async sendMessage(
         chatId: string,
         threadId: number | null,

@@ -76,6 +76,7 @@ export class WebRoomStateService {
         return {
             name: room.name,
             role: owner ? 'owner' : 'guest',
+            ...(owner && room.chatId !== null ? { telegramHost: true } : {}),
             queue: queue.map(({ title, url, requesterDisplayName }) => {
                 const label = requesterLabel(
                     room.Feature?.requesterDisplay,

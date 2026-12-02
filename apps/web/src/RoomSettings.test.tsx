@@ -42,7 +42,7 @@ it('retains the Play Next limit and draft through a failed save', async () => {
     expect(daily.value).toBe('3');
     const form = container.querySelector('form')!;
     await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
-    expect(api.updateSettings).toHaveBeenCalledWith('token', { ...settings, playNextCommand: false });
+    expect(api.updateSettings).toHaveBeenCalledWith('token', { playNextCommand: false });
     expect(daily.value).toBe('3');
     expect(flash).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
     await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
@@ -81,7 +81,7 @@ it('saves the selected room-wide requester display mode', async () => {
         select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
-    expect(api.updateSettings).toHaveBeenCalledWith('token', { ...settings, requesterDisplay: 'anonymous' });
+    expect(api.updateSettings).toHaveBeenCalledWith('token', { requesterDisplay: 'anonymous' });
     await act(async () => root.unmount());
 });
 
@@ -97,9 +97,9 @@ it('saves the room lyrics toggle without overwriting it on later unrelated saves
     expect(toggle.checked).toBe(false);
     await act(async () => { toggle.click(); });
     await submit();
-    expect(api.updateSettings).toHaveBeenNthCalledWith(1, 'token', enabled);
+    expect(api.updateSettings).toHaveBeenCalledWith('token', { syncedLyrics: true });
     await submit();
-    expect(api.updateSettings).toHaveBeenNthCalledWith(2, 'token', settings);
+    expect(api.updateSettings).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
 });
 
@@ -122,6 +122,7 @@ it('revokes the session after an unauthorized save', async () => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
     await act(async () => { root.render(<RoomSettings api={api} token="token" onRevoked={revoked} onFlash={vi.fn()} />); });
+    await act(async () => { container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click(); });
     await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     expect(revoked).toHaveBeenCalledOnce();
     await act(async () => root.unmount());
@@ -158,6 +159,7 @@ it('ignores a pending save after unmount', async () => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
     await act(async () => { root.render(<RoomSettings api={api} token="token" onRevoked={vi.fn()} onFlash={flash} />); });
+    await act(async () => { container.querySelector<HTMLInputElement>('input[type=checkbox]')!.click(); });
     await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
     expect(container.querySelector('fieldset')?.disabled).toBe(true);
     await act(async () => root.unmount());

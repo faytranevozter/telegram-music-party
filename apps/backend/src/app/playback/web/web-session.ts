@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { telegramIdFromUserRef } from '../core/user-ref';
 
 export type WebSessionClaims = {
     roomId: string;
@@ -6,23 +7,32 @@ export type WebSessionClaims = {
     nickname: string;
     inviteVersion: string | null;
     exp: number;
-};
+} & (
+    | { telegramChatId?: never }
+    | { telegramChatId: string; inviteVersion: null }
+);
 
 const base64url = /^[A-Za-z0-9_-]+$/;
 
 function validClaims(value: unknown): value is WebSessionClaims {
     if (!value || typeof value !== 'object' || Array.isArray(value))
         return false;
-    const { roomId, userRef, nickname, inviteVersion, exp } = value as Record<
-        string,
-        unknown
-    >;
+    const { roomId, userRef, nickname, inviteVersion, exp, telegramChatId } =
+        value as Record<string, unknown>;
     return (
-        Object.keys(value).length === 5 &&
         typeof roomId === 'string' &&
         /^[A-Za-z0-9_-]{1,128}$/.test(roomId) &&
         typeof userRef === 'string' &&
-        /^web:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(userRef) &&
+        (Object.hasOwn(value, 'telegramChatId')
+            ? Object.keys(value).length === 6 &&
+              typeof telegramChatId === 'string' &&
+              /^-?[1-9][0-9]*$/.test(telegramChatId) &&
+              telegramIdFromUserRef(userRef) !== null &&
+              inviteVersion === null
+            : Object.keys(value).length === 5 &&
+              /^web:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(
+                  userRef,
+              )) &&
         typeof nickname === 'string' &&
         nickname === nickname.trim() &&
         [...nickname].length >= 1 &&

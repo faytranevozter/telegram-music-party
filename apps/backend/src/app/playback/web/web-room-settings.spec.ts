@@ -27,6 +27,17 @@ const initial = {
     guestRequestLimit: 0,
     guestRequestPeriodMinutes: 10,
     requesterDisplay: 'hidden',
+    nextCommand: true,
+    nextOnlyAdmin: true,
+    previousCommand: true,
+    previousOnlyAdmin: true,
+    radioCommand: false,
+    radioOnlyAdmin: false,
+    refreshCommand: false,
+    refreshOnlyAdmin: false,
+    muteCommand: false,
+    unmuteCommand: false,
+    volumeCommand: false,
 };
 
 describe('web room settings', () => {
@@ -70,6 +81,7 @@ describe('web room settings', () => {
         { minimumVotes: 2147483648 },
         { minimumVotes: '1' },
         { allowVideoSearch: 1 },
+        { nextOnlyAdmin: 1 },
         { allowVideoSearch: true, maxQueueSize: 0 },
         { searchLocation: 'ZZ', maxQueueSize: 3 },
         { searchLocation: false },
@@ -113,7 +125,7 @@ describe('web room settings', () => {
                 if (token === 'expired')
                     return Promise.reject(new UnauthorizedException());
                 return Promise.resolve({
-                    room: { id: 'own-room' },
+                    room: { id: 'own-room', chatId: null },
                     actor: {
                         userRef: token,
                         isAdmin: () => Promise.resolve(token === 'owner'),

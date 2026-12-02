@@ -20,6 +20,7 @@ import { WebRoomStateService } from './web/web-room-state.service';
 import { WebRateLimitService } from './web/web-rate-limit.service';
 import { WebRoomGateway } from './web/web-room.gateway';
 import { webHttpBoundary } from './web/web-http.middleware';
+import { TelegramHostLinkService } from './web/telegram-host-link.service';
 
 @Module({
     imports: [AnalyticsModule],
@@ -42,6 +43,7 @@ import { webHttpBoundary } from './web/web-http.middleware';
                       useValue: new WebSession(ENV.WEB_ROOMS.secret),
                   },
                   WebRoomAccessService,
+                  TelegramHostLinkService,
                   WebRoomService,
                   WebRoomSettingsService,
                   WebRoomStateService,
