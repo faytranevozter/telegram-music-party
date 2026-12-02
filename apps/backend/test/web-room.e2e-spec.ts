@@ -244,6 +244,8 @@ suite('shared web room HTTP and observer contract', () => {
                 (await route('room/invite', { mode: 'disable' }, token)).status,
             ).toBe(201);
             expect((await route('room', undefined, guest)).status).toBe(401);
+            expect((await route('room/close', {}, token)).status).toBe(403);
+            expect((await route('room', undefined, token)).status).toBe(200);
             const admitted = event(player, 'joined');
             player.connect().emit('join', {
                 id: hostRoomId,
@@ -1068,6 +1070,77 @@ suite('shared web room HTTP and observer contract', () => {
             await app.get(PlaybackService).removeRoom(id);
         }
     }, 15000);
+
+    it('closes a web-only room and revokes guests and the player only when the owner leaves', async () => {
+        const created = await route('rooms', {
+            name: 'Closing room',
+            nickname: 'Host',
+        });
+        expect(created.status).toBe(201);
+        const {
+            token,
+            roomId: id,
+            shareCode,
+        } = (await created.json()) as {
+            token: string;
+            roomId: string;
+            shareCode: string;
+        };
+        const player = io(base, {
+            transports: ['websocket'],
+            autoConnect: false,
+            reconnection: false,
+        });
+        const prisma = app.get(PrismaService);
+        try {
+            const join = () =>
+                route('rooms/join', { shareCode, nickname: 'Guest' });
+            const joined = await join();
+            expect(joined.status).toBe(201);
+            const { token: guest } = (await joined.json()) as { token: string };
+            expect((await route('room/close', {}, guest)).status).toBe(403);
+            expect((await route('room', undefined, guest)).status).toBe(200);
+            const observer = io(`${base}/web-room`, {
+                auth: { token: guest },
+                extraHeaders: {
+                    Origin: ENV.WEB_ROOMS.enabled ? ENV.WEB_ROOMS.origin : '',
+                },
+                transports: ['websocket'],
+                autoConnect: false,
+                reconnection: false,
+            });
+            clients.push(observer);
+            const observing = event(observer, 'room:state');
+            observer.connect();
+            await observing;
+            const admitted = event(player, 'joined');
+            player.connect().emit('join', {
+                id,
+                fingerprint: 'closing-room-player',
+                browser: 'Test',
+            });
+            await admitted;
+            await app
+                .get(PlaybackService)
+                .addToQueue(id, song.videoId, song.title);
+            const left = event(player, 'leave');
+            const disconnected = event(observer, 'disconnect');
+            expect((await route('room/close', {}, token)).status).toBe(201);
+            await left;
+            await disconnected;
+            expect(await prisma.room.findUnique({ where: { id } })).toBeNull();
+            expect(await prisma.queue.count({ where: { roomId: id } })).toBe(0);
+            expect(await prisma.device.count({ where: { roomId: id } })).toBe(
+                0,
+            );
+            expect((await route('room', undefined, token)).status).toBe(401);
+            expect((await route('room', undefined, guest)).status).toBe(401);
+            expect((await join()).status).toBe(404);
+        } finally {
+            player.disconnect();
+            await prisma.room.deleteMany({ where: { id } });
+        }
+    });
 
     it('creates a web-only owner and throttles concurrent entry requests in Redis', async () => {
         const created = await route('rooms', {

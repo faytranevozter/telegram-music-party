@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createWebApi, explain, ApiError } from './api';
-import { clearSession, digestInvite, matchesInvite, readInvite, readSession, saveSession, storageForTab, type StoredSession } from './session';
+import { clearSession, digestInvite, matchesInvite, readInvite, readNickname, readSession, saveNickname, saveSession, storageForTab, type StoredSession } from './session';
 import { Room } from './Room';
 
 export function App({ origin }: { origin?: string }) {
@@ -14,7 +14,7 @@ export function App({ origin }: { origin?: string }) {
     const [hash, setHash] = useState(location.hash);
     const [active, setActive] = useState<{ session: StoredSession; hash: string } | null>(null);
     const [saved, setSaved] = useState(() => api ? readSession(storage, api.origin) : null);
-    const [nickname, setNickname] = useState('');
+    const [nickname, setNickname] = useState(readNickname);
     const [name, setName] = useState('');
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -58,9 +58,12 @@ export function App({ origin }: { origin?: string }) {
         setBusy(true);
         setError('');
         try {
-            const joined = invite ? await api.join(invite, nickname.trim()) : await api.create(name.trim(), nickname.trim());
+            const displayName = nickname.trim();
+            const joined = invite ? await api.join(invite, displayName) : await api.create(name.trim(), displayName);
             const inviteKey = invite ? await digestInvite(invite).catch(() => null) : null;
             if (attempt !== generation.current || location.hash !== hash) return;
+            saveNickname(displayName);
+            setNickname(displayName);
             const next = { token: joined.token, expiresAt: joined.expiresAt, inviteKey, origin: api.origin };
             saveSession(storage, next);
             setSaved(next);
@@ -98,6 +101,11 @@ export function App({ origin }: { origin?: string }) {
         if (revoked) setError(session?.telegramHost
             ? 'Your host session ended. Open /config in Telegram to request a new host link.'
             : 'Your room session ended. Ask the host for a current invite.');
+        else {
+            history.replaceState(history.state, '', '/');
+            setHash('');
+            setError('');
+        }
     }
 
     return <div className="frame">

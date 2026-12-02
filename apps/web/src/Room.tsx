@@ -24,7 +24,11 @@ function watchDesktop(onChange: () => void) {
 }
 const isDesktop = () => window.matchMedia?.(desktopQuery).matches ?? false;
 
-export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: string; onLeave: () => void; onRevoked: () => void}) {
+export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; token: string; onLeave: () => void; onRevoked: () => void}) {
+    const closingRoom = useRef(false);
+    const onRevoked = useCallback(() => {
+        if (!closingRoom.current) revoke();
+    }, [revoke]);
     const { state, live, clock, error, refresh, refusedRequest, dismissRefusedRequest } = useRoom(api, token, onRevoked);
     const [showLyrics, setShowLyrics] = useState(false);
     const [fullscreenLyrics, setFullscreenLyrics] = useState(false);
@@ -44,6 +48,7 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
         setFeedback(null);
     }, [refusedRequest, dismissRefusedRequest]);
     const [confirmLeave, setConfirmLeave] = useState(false);
+    const [leaving, setLeaving] = useState(false);
     const [panel, setPanel] = useState<'search' | 'queue'>('search');
     const [showAutoplay, setShowAutoplay] = useState(false);
     const desktop = useSyncExternalStore(watchDesktop, isDesktop, () => false);
@@ -100,11 +105,40 @@ export function Room({ api, token, onLeave, onRevoked }: {api: WebApi; token: st
         await api.control(token, action);
         return `${controlLabels[action]} sent to player.`;
     });
+    const closesRoom = state?.role === 'owner' && !state.telegramHost;
+    async function confirmRoomLeave() {
+        if (closingRoom.current || !state) return;
+        if (closesRoom) {
+            closingRoom.current = true;
+            setLeaving(true);
+            try {
+                await api.closeRoom(token);
+            } catch (cause) {
+                if (!(cause instanceof ApiError && cause.http === 401)) {
+                    closingRoom.current = false;
+                    setLeaving(false);
+                    report(cause, 'Could not close the room. Try again.');
+                    return;
+                }
+            }
+        }
+        onLeave();
+    }
     return <section className="room">
         <RoomHeader name={state?.name ?? 'Listening room'} role={state ? state.role === 'owner' ? 'Host' : 'Guest' : undefined} connection={state ? { label: state.playerOnline ? 'Player connected' : 'Player offline', online: state.playerOnline } : undefined}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => state?.role === 'owner' || !state ? setConfirmLeave(true) : onLeave()}>Leave room</button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={!state || leaving} onClick={() => setConfirmLeave(true)}>Leave room</button>
         </RoomHeader>
-        {confirmLeave && <div className="alert alert-warning"><p role="alert">Leaving clears your session in this tab. {state?.telegramHost ? 'To return as host, request a new link in Telegram.' : 'If you own the room, you won’t be able to recover owner access.'}</p><div className="actions"><button className="btn btn-sm" onClick={onLeave}>Confirm leave</button><button className="btn btn-ghost btn-sm" onClick={() => setConfirmLeave(false)}>Stay in room</button></div></div>}
+        {confirmLeave && <div className="alert alert-warning">
+            <p role="alert">{closesRoom
+                ? 'Leaving permanently closes this room, deletes its queue and history, and disconnects its guests and player.'
+                : state?.telegramHost
+                    ? 'Leave this browser session? The Telegram room will stay open. To return as host, request a new link in Telegram.'
+                    : 'Leave this room and return to the homepage? You can rejoin with a current invite.'}</p>
+            <div className="actions">
+                <button type="button" className="btn btn-sm" disabled={leaving} onClick={() => void confirmRoomLeave()}>{leaving ? 'Closing room…' : 'Confirm leave'}</button>
+                <button type="button" className="btn btn-ghost btn-sm" disabled={leaving} onClick={() => setConfirmLeave(false)}>Stay in room</button>
+            </div>
+        </div>}
         {state?.role === 'owner' && <OwnerSetup api={api} token={token} onRevoked={onRevoked} onFlash={setFeedback}><RoomSettings api={api} token={token} onRevoked={onRevoked} onFlash={setFeedback} telegramHost={state.telegramHost} /></OwnerSetup>}
         {error && <div className="alert alert-error" role="alert">{error} <button className="btn btn-sm" onClick={refresh}>Retry connection</button></div>}
         {!state ? !error && <p role="status">Opening the room…</p> : <>

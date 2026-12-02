@@ -1,5 +1,18 @@
 export type StoredSession = { token: string; expiresAt: number; inviteKey: string | null; origin: string; telegramHost?: true };
 const key = 'ytparty-room-session';
+// Keep the existing key so nicknames saved before host support still work.
+const nicknameKey = 'ytparty-guest-nickname';
+
+export function readNickname(): string {
+    try {
+        const nickname = window.localStorage.getItem(nicknameKey)?.trim() ?? '';
+        return [...nickname].length <= 32 && !/\p{Cc}/u.test(nickname) ? nickname : '';
+    } catch { return ''; }
+}
+
+export function saveNickname(nickname: string) {
+    try { window.localStorage.setItem(nicknameKey, nickname); } catch { /* The room can still open. */ }
+}
 
 export function readInvite(hash: string): string | null {
     return /^#([A-Za-z0-9_-]{32})$/.exec(hash)?.[1] ?? null;

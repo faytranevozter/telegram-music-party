@@ -64,6 +64,7 @@ export function createWebApi(origin: string, transport: typeof fetch = fetch) {
         queue: (token: string, selectionId: string, position: 'end' | 'next') => request('room/requests', token, { selectionId, position }),
         vote: (token: string) => request<{status: 'passed' | 'counted'; count?: number; required?: number}>('room/votes/next', token, {}),
         control: (token: string, action: Control) => request('room/control', token, { action }),
+        closeRoom: (token: string) => request<{status: 'ok'}>('room/close', token, {}),
         setup: (token: string, signal?: AbortSignal) => request<Setup>('room/setup', token, undefined, signal),
         settings: (token: string, signal?: AbortSignal) => request<RoomSettings & { searchLocations?: string[] }>('room/settings', token, undefined, signal),
         updateSettings: (token: string, settings: Partial<RoomSettings>) => request<RoomSettings>('room/settings', token, settings),

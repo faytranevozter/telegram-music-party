@@ -56,6 +56,7 @@ only the configured origin. HTTP tools without an Origin header can use the API.
 | `POST /room/votes/next` | `{}` |
 | `POST /room/control` | `{action}`: play, pause, next, previous, radio, refresh, mute, unmute, volume-up, volume-down |
 | `POST /room/invite` | Host-only: `{mode}` (`enable`, `rotate`, `disable`) → `{url}` |
+| `POST /room/close` | Web-only owner: `{}` → `{status: 'ok'}`; deletes the room and its queue and history, revokes all access, and detaches the player |
 
 For song and video searches, `location` can be a supported YouTube Music
 catalog code such as `ID`, `JP`, or `US`. For example:

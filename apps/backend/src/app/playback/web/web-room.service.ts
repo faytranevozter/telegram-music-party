@@ -225,6 +225,13 @@ export class WebRoomService {
         return result;
     }
 
+    async closeOwnedRoom(roomId: string, actor: Actor) {
+        if (await this.playback.removeOwnedWebRoom(roomId, actor.userRef)) {
+            this.player.leave(roomId);
+        }
+        return { status: 'ok' };
+    }
+
     async control(roomId: string, actor: Actor, action: WebControl) {
         const room = await this.room(roomId);
         if ((await controlAccess(room, action, actor)) !== 'ok')

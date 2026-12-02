@@ -429,6 +429,8 @@ export class PlaybackGateway implements OnGatewayDisconnect {
     leave(roomID: string) {
         console.log(`Emitting 'leave' event to ${roomID}`);
         this.wss.to(roomID).emit('leave');
+        this.playerStates.delete(roomID);
+        if (this.playbackClocks.delete(roomID)) this.clockRevision++;
         this.clearTrack(roomID);
         this.roomChanged(roomID);
     }

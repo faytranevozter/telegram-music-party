@@ -304,6 +304,13 @@ export class PlaybackService {
         });
     }
 
+    async removeOwnedWebRoom(roomId: string, ownerUserRef: string) {
+        const { count } = await this.prisma.room.deleteMany({
+            where: { id: roomId, ownerUserRef, chatId: null },
+        });
+        return count > 0;
+    }
+
     async removeDevice(roomId: string, fingerprint: string) {
         await this.prisma.device.deleteMany({
             where: {

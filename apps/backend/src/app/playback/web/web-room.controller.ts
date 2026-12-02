@@ -246,6 +246,19 @@ export class WebRoomController {
         return this.rooms.control(room.id, actor, action as WebControl);
     }
 
+    @Post('room/close')
+    @Header('Cache-Control', 'no-store')
+    async close(
+        @Headers('authorization') header: string | undefined,
+        @Body() value: unknown,
+    ) {
+        fields(value ?? {}, []);
+        const { room, actor } = await this.authenticated(header, 'mutation');
+        if (room.chatId !== null || !(await actor.isAdmin()))
+            throw new ForbiddenException();
+        return this.rooms.closeOwnedRoom(room.id, actor);
+    }
+
     @Post('room/invite')
     @Header('Cache-Control', 'no-store')
     async invite(
