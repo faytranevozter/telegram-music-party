@@ -25,8 +25,11 @@ export function remoteSearchConfig(
     } catch {
         throw new Error('Invalid remote search configuration');
     }
+    const loopbackHttp =
+        url.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (
-        url.protocol !== 'https:' ||
+        (url.protocol !== 'https:' && !loopbackHttp) ||
         url.username ||
         url.password ||
         url.hash ||

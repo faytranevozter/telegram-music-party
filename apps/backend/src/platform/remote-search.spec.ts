@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { remoteSearchConfig } from '../config/remote-search';
 import { parseRemoteResults, searchRemote } from './remote-search';
 
@@ -26,6 +27,10 @@ describe('private remote search', () => {
         expect(remoteSearchConfig({}).enabled).toBe(false);
         for (const url of [
             'http://host/path',
+            'http://localhost.example/api/search',
+            'http://localhost@search.example/api/search',
+            'http://127.0.0.1/api/search?token=secret',
+            'file:///api/search',
             'https://user:password@host',
             'https://host/#fragment',
             'https://host/?token=secret',
@@ -41,6 +46,61 @@ describe('private remote search', () => {
         expect(() =>
             remoteSearchConfig({ YTMUSIC_SEARCH_ENABLED: 'true' }),
         ).toThrow();
+    });
+    it.each(['localhost', '127.0.0.1', '[::1]'])(
+        'allows a loopback HTTP endpoint on %s',
+        (host) => {
+            const url = `http://${host}:8100/api/search`;
+            expect(
+                remoteSearchConfig({
+                    YTMUSIC_SEARCH_ENABLED: 'true',
+                    YTMUSIC_SEARCH_URL: url,
+                    YTMUSIC_SEARCH_TOKEN: 'secret',
+                }).url,
+            ).toBe(url);
+        },
+    );
+    it('sends an authenticated search to a loopback HTTP provider', async () => {
+        const received = jest.fn();
+        const server = createServer((request, response) => {
+            const chunks: Buffer[] = [];
+            request.on('data', (chunk: Buffer) => chunks.push(chunk));
+            request.on('end', () => {
+                received(
+                    request.method,
+                    request.url,
+                    request.headers.authorization,
+                    Buffer.concat(chunks).toString(),
+                );
+                response.setHeader('content-type', 'application/json');
+                response.end(JSON.stringify({ results: [row] }));
+            });
+        });
+        await new Promise<void>((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(0, '127.0.0.1', resolve);
+        });
+        try {
+            const address = server.address();
+            if (!address || typeof address === 'string')
+                throw new Error('Expected a TCP address');
+            const local = remoteSearchConfig({
+                YTMUSIC_SEARCH_ENABLED: 'true',
+                YTMUSIC_SEARCH_URL: `http://127.0.0.1:${address.port}/api/search`,
+                YTMUSIC_SEARCH_TOKEN: 'test-token',
+            });
+            await expect(
+                searchRemote(local, 'hello', 'song', 'JP'),
+            ).resolves.toEqual([row]);
+            expect(received).toHaveBeenCalledWith(
+                'POST',
+                '/api/search',
+                'Bearer test-token',
+                JSON.stringify({ query: 'hello', type: 'song', location: 'JP' }),
+            );
+        } finally {
+            await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
     });
     it('sends both headers, type, and refuses redirects', async () => {
         const mock = jest.spyOn(global, 'fetch').mockResolvedValue(

@@ -7,13 +7,19 @@ display metadata stays null; never infer verified artists/channels from it.
 
 ## Configuration
 
-Set `YTMUSIC_SEARCH_ENABLED=true`, a fixed HTTPS `YTMUSIC_SEARCH_URL`,
+Set `YTMUSIC_SEARCH_ENABLED=true`, a fixed `YTMUSIC_SEARCH_URL`,
 `YTMUSIC_SEARCH_TOKEN`, and, if Vercel Deployment Protection is enabled,
 `YTMUSIC_SEARCH_BYPASS_SECRET`. This is a supported automation bypass secret,
 **not** a Vercel account access token, OIDC token or browser cookie. Keep both
 secrets in backend runtime secret storage. Do not set them in the extension,
 Telegram messages, URLs, source, screenshots or logs. Rotate independently and
 update runtime configuration; revoke the old secret after cutover.
+
+Use HTTPS for non-loopback hosts. For local development, a provider running on
+the backend's loopback interface can use HTTP, for example
+`YTMUSIC_SEARCH_URL=http://127.0.0.1:8100/api/search`. `localhost` and `[::1]`
+are also accepted. Use a local test token that matches the provider's
+`SEARCH_API_TOKEN` and leave the Vercel bypass secret unset for local runs.
 
 The request payload carries `query`, `type`, and an optional `location` for the
 catalog region. With no override, the Node remote function uses `ID`, the Python
