@@ -52,6 +52,80 @@ function setup() {
     };
 }
 
+describe('room search', () => {
+    it('uses the current topic catalog and queues the selected track for the requester', async () => {
+        const { controller, playback, provider, ctx, gateway } = setup();
+        ctx.chat = { id: -100 };
+        ctx.from.id = 2 ** 52 - 1;
+        ctx.msg = { message_thread_id: 24 };
+        ctx.payload = ' #video a title ';
+        ctx.reply = jest.fn();
+        playback.getRoomByChatId.mockResolvedValue({
+            id: 'topic-room',
+            Feature: {
+                maxQueueSize: 10,
+                searchLocation: 'JP',
+                allowVideoSearch: true,
+            },
+        });
+
+        await controller.searchRoom(ctx);
+        expect(playback.getRoomByChatId).toHaveBeenCalledWith('-100', 24);
+        expect(provider.searchSongs).toHaveBeenCalledWith(
+            'a title',
+            'video',
+            'JP',
+        );
+        const [text, extra] = ctx.reply.mock.calls[0];
+        expect(text).toContain('Title &lt;live&gt;');
+        const data = extra.reply_markup.inline_keyboard[0][0].callback_data;
+        expect(Buffer.byteLength(data)).toBeLessThanOrEqual(64);
+        ctx.match = /^rsearch:(\d+):([\da-f-]{36}):([0-4])$/.exec(data);
+        ctx.callbackQuery = {
+            message: { chat: { id: -100 }, message_thread_id: 24 },
+        };
+
+        await controller.queueRoomSearch({ ...ctx, from: { id: 99 } });
+        expect(gateway.addToQueueCommand).not.toHaveBeenCalled();
+
+        playback.getRoomByChatId.mockResolvedValueOnce({ id: 'other-room' });
+        await controller.queueRoomSearch(ctx);
+        expect(ctx.answerCbQuery).toHaveBeenLastCalledWith(
+            'Search expired. Run /search again.',
+        );
+
+        await controller.queueRoomSearch(ctx);
+        expect(gateway.addToQueueCommand).toHaveBeenCalledWith(
+            'topic-room',
+            result.videoId,
+            'end',
+            expect.any(String),
+            'request',
+        );
+        expect(ctx.answerCbQuery).toHaveBeenLastCalledWith('Added to queue');
+    });
+
+    it('uses the provider default for existing rooms and enforces the video gate', async () => {
+        const { controller, provider, ctx } = setup();
+        ctx.chat = { id: -100 };
+        ctx.payload = '#video a title';
+        ctx.reply = jest.fn();
+        await controller.searchRoom(ctx);
+        expect(provider.searchSongs).not.toHaveBeenCalled();
+        expect(ctx.reply).toHaveBeenCalledWith(
+            'Video search is disabled in this room.',
+        );
+
+        ctx.payload = 'a title';
+        await controller.searchRoom(ctx);
+        expect(provider.searchSongs).toHaveBeenCalledWith(
+            'a title',
+            'song',
+            undefined,
+        );
+    });
+});
+
 describe('inline song search and queue contract', () => {
     it('answers with article, safe optional metadata, keyboard and awaited callback cache', async () => {
         const { controller, cache, provider, ctx } = setup();

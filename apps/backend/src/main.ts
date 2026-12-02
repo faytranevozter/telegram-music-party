@@ -26,6 +26,7 @@ async function bootstrap() {
         },
         { command: 'vote_next', description: 'Voting to play next' },
         { command: 'queue', description: 'Queue list' },
+        { command: 'search', description: 'Search the room’s music catalog' },
         {
             command: 'stats',
             description: 'Room overview: requests, plays, listening time',

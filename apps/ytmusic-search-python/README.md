@@ -13,7 +13,43 @@ The request accepts an optional `location` for songs and videos, for example
 case-insensitive. Unsupported codes return `400 invalid_location`. Omit the
 field to use the function's `YT_MUSIC_LOCATION`.
 
-For local debugging, set `SEARCH_LOG_REQUEST_BODY=true` when starting the server
+## Run locally over HTTP
+
+From the repository root, start the provider on loopback:
+
+```sh
+cd apps/ytmusic-search-python
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+SEARCH_API_TOKEN=local-dev-token SEARCH_LOG_REQUEST_BODY=true python -c '
+from http.server import ThreadingHTTPServer
+from api.search import handler
+
+ThreadingHTTPServer(("127.0.0.1", 8100), handler).serve_forever()
+'
+```
+
+Test it directly from another terminal:
+
+```sh
+curl -fsS http://127.0.0.1:8100/api/search \
+  -H 'Authorization: Bearer local-dev-token' \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"Daft Punk","type":"song","location":"JP"}'
+```
+
+To use it from the local Telegram or web room backend, set these in
+`apps/backend/.env` and restart the backend. Both processes must share the same
+loopback interface.
+
+```dotenv
+YTMUSIC_SEARCH_ENABLED=true
+YTMUSIC_SEARCH_URL=http://127.0.0.1:8100/api/search
+YTMUSIC_SEARCH_TOKEN=local-dev-token
+```
+
+`SEARCH_LOG_REQUEST_BODY=true` tells the Python server
 to log the validated `query`, `type`, and `location` (`null` means the provider
 default). This logs search text and is off by default. Headers and extra fields
 are excluded.

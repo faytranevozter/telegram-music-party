@@ -148,6 +148,7 @@ see [setup and support](https://ytparty.my.id/support).
 | `/refresh` | Reset the queue to the current song plus autoplay |
 | `/vote_next` | Vote to skip |
 | `/queue` | Show queue |
+| `/search <query>` | Search the current room or topic's catalog and tap a result number to queue it. Use `/search #video <query>` if the room allows video search. |
 | `/stats` | Room overview for today (add `week`, `month`, or `all`) |
 | `/top` | Top songs, requested songs, or artists (`/top requested week`) |
 | `/history` | Recent playbacks in this room |
@@ -159,7 +160,10 @@ see [setup and support](https://ytparty.my.id/support).
 | `/unmute` | Unmute |
 | `/info` | Show room info |
 | `/devices` | Show connected devices |
-| `/config` | View and edit room settings, including the web guest request limit (tracks per guest and period in minutes; shown when web rooms are enabled, 0 = unlimited) |
+| `/config` | View and edit room settings, including **Search region** and, when web rooms are enabled, web guest request limits |
+
+See [Search regions and local verification](docs/video-search.md#verify-room-search-regions)
+for Telegram and web room setup and testing.
 
 ## Develop
 

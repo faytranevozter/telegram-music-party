@@ -87,6 +87,7 @@ model Feature {
     guestRequestLimit Int      @default(0)
     guestRequestPeriodMinutes Int @default(10)
     requesterDisplay String @default("hidden")
+    searchLocation String?
     syncedLyrics Boolean @default(false)
     allowVideoSearch   Boolean  @default(false)
     createdAt          DateTime @default(now())

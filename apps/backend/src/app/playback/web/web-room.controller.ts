@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ENV } from 'src/config/env';
-import { parseSearchLocation } from 'src/config/yt-music';
+import { parseSearchLocation, SEARCH_LOCATIONS } from 'src/config/yt-music';
 import { WebRoomAccessService } from './web-room-access.service';
 import { WebRateLimitService } from './web-rate-limit.service';
 import { WebRoomService } from './web-room.service';
@@ -145,7 +145,10 @@ export class WebRoomController {
     async getSettings(@Headers('authorization') header: string | undefined) {
         const { room, actor } = await this.authenticate(header);
         if (!(await actor.isAdmin())) throw new ForbiddenException();
-        return this.settings.get(room.id);
+        return {
+            ...(await this.settings.get(room.id)),
+            searchLocations: [...SEARCH_LOCATIONS],
+        };
     }
 
     @Post('room/settings')

@@ -10,7 +10,7 @@ const DEFAULT_LANG = 'en';
 
 // Match the pinned ytmusicapi provider's SUPPORTED_LOCATIONS so an explicit
 // request works with either remote implementation or the local provider.
-const SEARCH_LOCATIONS = new Set(
+export const SEARCH_LOCATIONS: ReadonlySet<string> = new Set(
     [
         'AE AR AT AU AZ BA BD BE BG BH BO BR BY CA CH CL CO CR CY CZ DE DK DO DZ',
         'EC EE EG ES FI FR GB GE GH GR GT HK HN HR HU ID IE IL IN IQ IS IT JM JO',

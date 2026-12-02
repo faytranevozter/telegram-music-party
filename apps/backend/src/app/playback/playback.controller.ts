@@ -9,6 +9,7 @@ import {
     Next,
 } from 'nestjs-telegraf';
 import { Context, Markup, NarrowedContext } from 'telegraf';
+import { randomUUID } from 'node:crypto';
 import { PlaybackGateway } from './playback.gateway';
 import {
     CallbackQuery,
@@ -33,6 +34,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { Inject, Optional } from '@nestjs/common';
 import { ENV } from 'src/config/env';
+import { parseSearchLocation, SEARCH_LOCATIONS } from 'src/config/yt-music';
 import { WebRoomAccessService } from './web/web-room-access.service';
 import { InlineChatLocation, Song } from 'src/types/cache.type';
 import type { AutoplayResult } from 'src/types/playback.type';
@@ -56,6 +58,11 @@ import type { Feature } from '@prisma/client';
 const SONG_CACHE_TTL = 15 * 60 * 1000; // 15 minutes
 /** How many chat/topic pairs to keep per user for inline room lookups. */
 const USER_LOCATION_LIMIT = 5;
+const SEARCH_REGION_PAGE_SIZE = 16;
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const searchRegions = [...SEARCH_LOCATIONS]
+    .map((code) => ({ code, name: regionNames.of(code) ?? code }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en'));
 
 const getThreadId = (ctx: Context): number | null => {
     const msg = (ctx.msg ?? ctx.editedMessage) as
@@ -376,6 +383,7 @@ export class PlaybackTelegramController {
             '',
             htmlBold('Search'),
             this.formatConfigLine(feature, 'allowVideoSearch'),
+            `• ${htmlBold('Search region')}: ${escapeHtml(feature.searchLocation ?? 'Server default')}`,
             '',
             htmlBold('Audio'),
             this.formatConfigLine(feature, 'muteCommand'),
@@ -430,6 +438,12 @@ export class PlaybackTelegramController {
             [toggle('refreshCommand')],
             [toggle('refreshOnlyAdmin')],
             [toggle('allowVideoSearch')],
+            [
+                this.styledButton(
+                    `Search region: ${feature.searchLocation ?? 'Server default'}`,
+                    'config:search-region:page:0',
+                ),
+            ],
             ...(ENV.WEB_ROOMS.enabled ? [[toggle('syncedLyrics')]] : []),
             [toggle('muteCommand')],
             [toggle('unmuteCommand')],
@@ -627,6 +641,63 @@ export class PlaybackTelegramController {
         ]);
     }
 
+    private async showSearchRegions(
+        ctx: Context,
+        page: number,
+        current: string | null,
+    ) {
+        const start = page * SEARCH_REGION_PAGE_SIZE;
+        const end = start + SEARCH_REGION_PAGE_SIZE;
+        const buttons = searchRegions
+            .slice(start, end)
+            .map(({ code, name }) =>
+                this.styledButton(
+                    `${current === code ? '✓ ' : ''}${name} (${code})`,
+                    `config:search-region:set:${code}`,
+                ),
+            );
+        const rows: StyledButton[][] = [];
+        for (let i = 0; i < buttons.length; i += 2) {
+            rows.push(buttons.slice(i, i + 2));
+        }
+        const navigation: StyledButton[] = [];
+        if (page > 0) {
+            navigation.push(
+                this.styledButton(
+                    'Previous',
+                    `config:search-region:page:${page - 1}`,
+                ),
+            );
+        }
+        if (end < searchRegions.length) {
+            navigation.push(
+                this.styledButton(
+                    'Next',
+                    `config:search-region:page:${page + 1}`,
+                ),
+            );
+        }
+        navigation.push(this.styledButton('Back', 'config:back'));
+        await ctx.answerCbQuery();
+        await this.safeEdit(() =>
+            ctx.editMessageText(
+                'Search region\n\nChoose the catalog used by /search in this room.',
+                Markup.inlineKeyboard([
+                    [
+                        this.styledButton(
+                            current
+                                ? 'Use server default'
+                                : '✓ Use server default',
+                            'config:search-region:set:default',
+                        ),
+                    ],
+                    ...rows,
+                    navigation,
+                ]),
+            ),
+        );
+    }
+
     private getCallbackLocation(ctx: Context) {
         const message = ctx.callbackQuery?.message as
             | {
@@ -676,7 +747,7 @@ export class PlaybackTelegramController {
                 '2. Copy the room ID',
                 '3. Install the extension',
                 '4. Open YouTube Music and paste the room ID',
-                '5. Search with @botname and add songs',
+                '5. Use /search to find and add songs',
                 '6. Run /play to start',
                 '',
                 htmlItalic(
@@ -1592,6 +1663,37 @@ export class PlaybackTelegramController {
             return;
         }
 
+        if (action === 'search-region') {
+            const page = Number(rawValue);
+            if (
+                rawKey === 'page' &&
+                /^\d+$/.test(rawValue ?? '') &&
+                page * SEARCH_REGION_PAGE_SIZE < searchRegions.length
+            ) {
+                await this.showSearchRegions(
+                    ctx,
+                    page,
+                    room.Feature.searchLocation,
+                );
+                return;
+            }
+            const location = parseSearchLocation(rawValue);
+            if (rawKey !== 'set' || (rawValue !== 'default' && !location)) {
+                await ctx.answerCbQuery('Unknown search region');
+                return;
+            }
+            await this.playbackService.setFeature(
+                room.id,
+                'searchLocation',
+                location ?? null,
+            );
+            await ctx.answerCbQuery(
+                `Search region: ${location ?? 'Server default'}`,
+            );
+            await this.editConfigMessage(ctx, chatId, threadId);
+            return;
+        }
+
         if (action === 'requester-display') {
             if (rawKey === undefined) {
                 await ctx.answerCbQuery('Choose requester display');
@@ -1790,6 +1892,138 @@ export class PlaybackTelegramController {
             'sendRichMessage',
             payload,
         );
+    }
+
+    @Command('search')
+    async searchRoom(@Ctx() ctx: Context & { payload: string }) {
+        const chatId = ctx.chat?.id.toString();
+        const userId = ctx.from?.id;
+        if (!chatId || !userId) return;
+
+        const rawQuery = ctx.payload.trim();
+        const videoPrefix = /^#video(?:\s+|$)/i.exec(rawQuery);
+        const query = videoPrefix
+            ? rawQuery.slice(videoPrefix[0].length).trim()
+            : rawQuery;
+        if (query.length < 3) {
+            await ctx.reply(
+                'Usage: /search <song name> or /search #video <video name> (at least 3 characters).',
+            );
+            return;
+        }
+
+        const threadId = getThreadId(ctx);
+        const room = await this.playbackService.getRoomByChatId(
+            chatId,
+            threadId,
+        );
+        if (!room) {
+            await ctx.reply('No room found');
+            return;
+        }
+        if (videoPrefix && !room.Feature?.allowVideoSearch) {
+            await ctx.reply('Video search is disabled in this room.');
+            return;
+        }
+
+        const location = room.Feature?.searchLocation;
+        const songs = (
+            await this.ytmusicService.searchSongs(
+                query,
+                videoPrefix ? 'video' : 'song',
+                location ?? undefined,
+            )
+        ).slice(0, 5);
+        if (!songs.length) {
+            await ctx.reply('No results found. Try another search.');
+            return;
+        }
+
+        const searchId = randomUUID();
+        await this.cacheManager.set(
+            `telegram-search:${room.id}:${userId}:${searchId}`,
+            songs,
+            SONG_CACHE_TTL,
+        );
+        const results = songs.map(
+            (song, index) =>
+                `${index + 1}. ${htmlBold(song.title.slice(0, 160))} — ${escapeHtml(creditLabel(song).slice(0, 120))}`,
+        );
+        await ctx.reply(
+            [
+                htmlBold(
+                    location
+                        ? `Search results (${location})`
+                        : 'Search results',
+                ),
+                ...results,
+                '',
+                'Tap a number to add that track to the queue.',
+            ].join('\n'),
+            {
+                parse_mode: 'HTML',
+                ...Markup.inlineKeyboard([
+                    songs.map((_, index) =>
+                        Markup.button.callback(
+                            `${index + 1}`,
+                            `rsearch:${userId}:${searchId}:${index}`,
+                        ),
+                    ),
+                ]),
+            },
+        );
+    }
+
+    @Action(/^rsearch:(\d+):([\da-f-]{36}):([0-4])$/)
+    async queueRoomSearch(@Ctx() ctx: Context & { match: RegExpExecArray }) {
+        const [, userId, searchId, index] = ctx.match;
+        if (userId !== ctx.from?.id.toString()) {
+            await ctx.answerCbQuery(
+                'Only the requester can use these results.',
+            );
+            return;
+        }
+        const { chatId, threadId } = this.getCallbackLocation(ctx);
+        const room =
+            chatId &&
+            (await this.playbackService.getRoomByChatId(chatId, threadId));
+        if (!room) {
+            await ctx.answerCbQuery('No room found');
+            return;
+        }
+        const songs = await this.cacheManager.get<Song[]>(
+            `telegram-search:${room.id}:${userId}:${searchId}`,
+        );
+        const song = songs?.[Number(index)];
+        if (!song) {
+            await ctx.answerCbQuery('Search expired. Run /search again.');
+            return;
+        }
+        const result = await this.queueRequest.request({
+            room,
+            videoId: song.videoId,
+            position: 'end',
+            actor: telegramActor(ctx, chatId),
+            loadSong: () => Promise.resolve(song),
+        });
+        switch (result.status) {
+            case 'added':
+                await ctx.answerCbQuery('Added to queue');
+                return;
+            case 'duplicate':
+                await ctx.answerCbQuery('This track is already in the queue');
+                return;
+            case 'queue-full':
+                await ctx.answerCbQuery('Queue is full');
+                return;
+            case 'video-disabled':
+                await ctx.answerCbQuery(
+                    'Video search is disabled in this room',
+                );
+                return;
+            default:
+                await ctx.answerCbQuery('Could not add this track');
+        }
     }
 
     @InlineQuery(/.*/)

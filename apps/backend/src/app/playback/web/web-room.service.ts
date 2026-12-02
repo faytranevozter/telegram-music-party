@@ -138,7 +138,7 @@ export class WebRoomService {
         const songs = await this.searchProvider.searchSongs(
             query,
             type,
-            location,
+            location ?? room.Feature?.searchLocation ?? undefined,
         );
         return Promise.all(
             songs.slice(0, 20).map(async (song) => {

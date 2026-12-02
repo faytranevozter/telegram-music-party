@@ -5,9 +5,17 @@ import { WebRoomAccessService } from './web-room-access.service';
 import { WebRateLimitService } from './web-rate-limit.service';
 import { WebRoomService } from './web-room.service';
 import { WebRoomStateService } from './web-room-state.service';
-import { WebRoomSettingsService } from './web-room-settings.service';
+import {
+    type RoomSettings,
+    WebRoomSettingsService,
+} from './web-room-settings.service';
 import { PrismaService } from 'src/platform/prisma.service';
 import { PlaybackGateway } from '../playback.gateway';
+import { PlaybackService } from '../playback.service';
+import { YTMusicService } from 'src/platform/yt-music.service';
+import Keyv from 'keyv';
+import { QueueRequestService } from '../core/queue-request.service';
+import { VoteService } from '../core/vote.service';
 
 const initial = {
     maxQueueSize: 10,
@@ -15,6 +23,7 @@ const initial = {
     playNextCommand: true,
     dailyPlayNextLimit: 3,
     allowVideoSearch: false,
+    searchLocation: null,
     guestRequestLimit: 0,
     guestRequestPeriodMinutes: 10,
     requesterDisplay: 'hidden',
@@ -62,6 +71,8 @@ describe('web room settings', () => {
         { minimumVotes: '1' },
         { allowVideoSearch: 1 },
         { allowVideoSearch: true, maxQueueSize: 0 },
+        { searchLocation: 'ZZ', maxQueueSize: 3 },
+        { searchLocation: false },
     ])('rejects invalid input %p without writing', async (value) => {
         await expect(service.update('room', value)).rejects.toMatchObject({
             status: 400,
@@ -79,6 +90,24 @@ describe('web room settings', () => {
     });
 
     it('enforces session ownership over HTTP', async () => {
+        let feature: RoomSettings = { ...initial, syncedLyrics: false };
+        findUnique.mockImplementation(() => Promise.resolve(feature));
+        update.mockImplementation(({ data }) => {
+            feature = { ...feature, ...data };
+            return Promise.resolve(feature);
+        });
+        const searchSongs = jest.fn().mockResolvedValue([]);
+        const rooms = new WebRoomService(
+            new Keyv(),
+            { searchSongs } as unknown as YTMusicService,
+            {
+                getRoomWithFeatures: () =>
+                    Promise.resolve({ Feature: feature }),
+            } as unknown as PlaybackService,
+            {} as PlaybackGateway,
+            {} as QueueRequestService,
+            {} as VoteService,
+        );
         const access = {
             authenticate: jest.fn((token: string) => {
                 if (token === 'expired')
@@ -100,7 +129,7 @@ describe('web room settings', () => {
                     provide: WebRateLimitService,
                     useValue: { require: jest.fn() },
                 },
-                { provide: WebRoomService, useValue: {} },
+                { provide: WebRoomService, useValue: rooms },
                 { provide: WebRoomStateService, useValue: {} },
                 { provide: WebRoomSettingsService, useValue: service },
                 { provide: PrismaService, useValue: {} },
@@ -110,9 +139,13 @@ describe('web room settings', () => {
         const app = module.createNestApplication();
         await app.listen(0, '127.0.0.1');
         try {
-            const url = `${await app.getUrl()}/api/web/v1/room/settings`;
-            const request = (token?: string, body?: object) =>
-                fetch(url, {
+            const url = `${await app.getUrl()}/api/web/v1/room`;
+            const request = (
+                token?: string,
+                body?: object,
+                path = 'settings',
+            ) =>
+                fetch(`${url}/${path}`, {
                     method: body ? 'POST' : 'GET',
                     headers: {
                         ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -126,7 +159,14 @@ describe('web room settings', () => {
             expect((await request('guest', { maxQueueSize: 3 })).status).toBe(
                 403,
             );
-            expect(await (await request('owner')).json()).toEqual(initial);
+            expect(
+                (await request('guest', { searchLocation: 'JP' })).status,
+            ).toBe(403);
+            expect(await (await request('owner')).json()).toEqual({
+                ...initial,
+                syncedLyrics: false,
+                searchLocations: expect.arrayContaining(['ID', 'JP', 'US']),
+            });
             expect(
                 (await request('owner', { roomId: 'other', maxQueueSize: 3 }))
                     .status,
@@ -136,6 +176,35 @@ describe('web room settings', () => {
             );
             expect(update).toHaveBeenCalledWith(
                 expect.objectContaining({ where: { roomId: 'own-room' } }),
+            );
+            const search = (token: string, body: object = {}) =>
+                request(token, { query: 'test song', ...body }, 'search');
+            expect(
+                (await request('owner', { searchLocation: ' jp ' })).status,
+            ).toBe(201);
+            expect((await search('guest')).status).toBe(201);
+            expect(searchSongs).toHaveBeenLastCalledWith(
+                'test song',
+                'song',
+                'JP',
+            );
+            expect((await search('owner', { location: 'US' })).status).toBe(
+                201,
+            );
+            expect(searchSongs).toHaveBeenLastCalledWith(
+                'test song',
+                'song',
+                'US',
+            );
+            expect((await search('guest', { type: 'video' })).status).toBe(403);
+            expect(
+                (await request('owner', { searchLocation: null })).status,
+            ).toBe(201);
+            expect((await search('guest')).status).toBe(201);
+            expect(searchSongs).toHaveBeenLastCalledWith(
+                'test song',
+                'song',
+                undefined,
             );
         } finally {
             await app.close();

@@ -4,6 +4,7 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from 'src/platform/prisma.service';
+import { parseSearchLocation } from 'src/config/yt-music';
 import { PlaybackGateway } from '../playback.gateway';
 import { isRequesterDisplay } from '../core/requester-display';
 
@@ -13,6 +14,7 @@ const select = {
     playNextCommand: true,
     dailyPlayNextLimit: true,
     allowVideoSearch: true,
+    searchLocation: true,
     guestRequestLimit: true,
     guestRequestPeriodMinutes: true,
     requesterDisplay: true,
@@ -47,9 +49,15 @@ export class WebRoomSettingsService {
             Object.keys(value).length === 0
         )
             throw new BadRequestException();
-        for (const [key, field] of Object.entries(value)) {
+        const data = { ...value } as Record<string, unknown>;
+        for (const [key, field] of Object.entries(data)) {
             if (!Object.hasOwn(select, key)) throw new BadRequestException();
-            if (key === 'requesterDisplay') {
+            if (key === 'searchLocation') {
+                const location = parseSearchLocation(field);
+                if (field !== null && !location)
+                    throw new BadRequestException('Invalid search location');
+                data.searchLocation = location ?? null;
+            } else if (key === 'requesterDisplay') {
                 if (!isRequesterDisplay(field)) throw new BadRequestException();
             } else if (
                 key === 'playNextCommand' ||
@@ -80,7 +88,7 @@ export class WebRoomSettingsService {
         await this.get(roomId);
         const settings = await this.prisma.feature.update({
             where: { roomId },
-            data: value as Partial<RoomSettings>,
+            data: data as Partial<RoomSettings>,
             select,
         });
         this.gateway.roomChanged(roomId);

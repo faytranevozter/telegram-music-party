@@ -249,6 +249,43 @@ describe('guest request limit settings', () => {
         return { text: text as string, keyboard: JSON.stringify(extra) };
     }
 
+    it('lets only room admins pick or reset the search region in the current topic', async () => {
+        const { controller, playback } = buildController();
+        playback.getRoomByChatId.mockResolvedValue({
+            id: 'topic-room',
+            Feature: { ...feature, searchLocation: null },
+        });
+        playback.setFeature = jest.fn();
+        const { ctx, getChatMember } = groupContext();
+        ctx.callbackQuery = {
+            message: { chat: { id: -100 }, message_thread_id: 12 },
+        };
+        ctx.editMessageText = jest.fn();
+        const choose = async (data: string) => {
+            ctx.match = /^config:(.*)$/.exec(data);
+            await controller.updateConfig(ctx);
+        };
+
+        await choose('config:search-region:set:JP');
+        expect(ctx.answerCbQuery).toHaveBeenLastCalledWith('Admin only');
+        expect(playback.setFeature).not.toHaveBeenCalled();
+
+        getChatMember.mockResolvedValue({ status: 'administrator' });
+        await choose('config:search-region:page:0');
+        expect(JSON.stringify(ctx.editMessageText.mock.calls[0])).toContain(
+            'config:search-region:page:1',
+        );
+        await choose('config:search-region:set:ZZ');
+        expect(playback.setFeature).not.toHaveBeenCalled();
+        await choose('config:search-region:set:JP');
+        await choose('config:search-region:set:default');
+        expect(playback.getRoomByChatId).toHaveBeenCalledWith('-100', 12);
+        expect(playback.setFeature.mock.calls).toEqual([
+            ['topic-room', 'searchLocation', 'JP'],
+            ['topic-room', 'searchLocation', null],
+        ]);
+    });
+
     it('shows the settings and buttons when web rooms are enabled', async () => {
         enableWeb(true);
         const { text, keyboard } = await openConfig();

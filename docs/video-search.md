@@ -40,8 +40,8 @@ removed. There is no homepage initialization during Nest startup.
   logged by category only (initialization, timeout, rate-limit, network,
   malformed), returning an empty result. Unexpected normalization/programming
   errors and cache errors are not mislabeled as provider outages.
-- Input is trimmed, whitespace-collapsed, and capped at 200 characters. Positive
-  normalized-query results use existing Keyv storage for 30 seconds. Identical
+- Input is trimmed, whitespace-collapsed, and capped at 200 characters. Successful
+  normalized-query results use Keyv storage for ten minutes. Identical
   in-flight queries share work; each backend process allows four concurrent
   distinct queries. A provider outage pauses new searches for five seconds,
   or 30 seconds for HTTP 429. There are no automatic retries. These are local
@@ -58,26 +58,67 @@ removed. There is no homepage initialization during Nest startup.
 
 Search mode is not an environment variable.
 
-- **Catalog region:** `YT_MUSIC_LOCATION` (ISO 3166-1 alpha-2, default `ID`) and
-  `YT_MUSIC_LANG` (YouTube `hl`, default `en`) shape every local search and are
+- **Catalog region:** `YT_MUSIC_LOCATION` (ISO 3166-1 alpha-2, default `ID`) is
+  the local provider's default, and `YT_MUSIC_LANG` (YouTube `hl`, default `en`)
+  still applies when a search chooses another region. Both region and language are
   part of the cache key. Invalid values stop startup. Region only selects the
   **search catalog**: whether a result can actually play is decided by the
   connected player's own account region, so a listed song may still be refused.
-  The private remote search ignores these values and uses its own deployment
-  region.
+  Remote search uses its provider default unless a catalog region is supplied.
+- **Room catalog:** a Telegram admin can open `/config` → **Search region**
+  in the room or topic and choose a supported country, or select **Use server
+  default** to reset it. `/search <query>` uses that room's selection, and the
+  requester can tap a numbered result to add it to the queue. Inline
+  `@botname` searches continue to use the provider default because Telegram
+  doesn't include the current chat or topic with the inline query.
+- **Web rooms:** the host can open **Room settings → Search region**, choose a
+  country, and click **Save changes**. Subsequent searches by the host and guests
+  use that room's selection unless the API request supplies its own `location`.
+  See the [web room API](web-room-api.md) for the precedence and reset contract.
 - **Default:** song-only YouTube Music results for every inline query.
-- **Per-query override:** type `#video <query>` in inline mode. The token is
-  stripped before searching and applies only to that query.
+- **Per-query override:** use `/search #video <query>` or type `#video <query>`
+  in inline mode. The token is stripped before searching and applies only to
+  that query.
 - **Room permission:** `/config` → **Search → Video Search** toggles the
   `Feature.allowVideoSearch` column (default `false`). Inline `#video` is hidden
   only when every recent room is known to disable it; adding a video result is
   refused in any room that disables it.
-- **Cache:** normalized cache keys include the result type, so song and video
-  results never share an entry.
+- **Cache:** normalized cache keys include the provider, catalog region,
+  language, and result type. A remote provider's default has a separate entry
+  from an explicit region.
 - **Migration:** `20261107120000_add_allow_video_search` adds the boolean column
-  with a `false` default for both PostgreSQL and SQLite.
+  with a `false` default. `20261202090000_room_search_location` adds a nullable
+  `Feature.searchLocation`; existing rooms use the provider default. Both
+  migrations are available for PostgreSQL and SQLite.
 
 There is no persistent per-user search preference and no env-based switch.
+
+## Verify room search regions
+
+Run the focused tests from the repository root. The tests use mocked search
+providers and do not contact Telegram or YouTube Music.
+
+```sh
+pnpm --filter backend test --runInBand playback.search.controller playback.web-config web-room-settings remote-search yt-music.service
+pnpm --filter web test Room.host-settings.test.tsx
+```
+
+For a local smoke test, apply the migration to your development database
+(`pnpm --filter backend db:deploy`). If using the Python provider, follow its
+[local HTTP setup](../apps/ytmusic-search-python/README.md#run-locally-over-http)
+and enable `SEARCH_LOG_REQUEST_BODY=true` to see which region was sent.
+
+1. **Telegram:** In a registered test room or topic, set **Search region** to
+   Japan (`JP`) in `/config`. Run `/search Daft Punk`, check the `JP` in the
+   result heading, and tap a number to confirm the track is queued. Check that
+   `/search #video Daft Punk` respects the room's **Video Search** toggle.
+2. **Web room:** As host, save **Japan (JP)** in **Room settings**, then search
+   as both host and guest. The guest can search but cannot change the setting.
+   To verify an API override, repeat the search with `"location":"US"` in the
+   request body; it should send `US` without changing the room setting.
+3. **Reset:** Select **Use server default** and search again. With the Python
+   provider, the log should show `"location": null` when the caller omits it.
+   Use a fresh query for each check: a cache hit won't reach the provider.
 
 ## CommonJS and packaging
 
@@ -92,7 +133,7 @@ docker build -f apps/backend/Dockerfile --build-arg DATABASE_PROVIDER=sqlite \
 docker run --rm --network none --entrypoint node \
   telegram-music-party:cloud-search-local -e '
   const {YTMusicService}=require("./dist/platform/yt-music.service.js");
-  new YTMusicService({}).createClient().then(client=>{
+   new YTMusicService({}).createClient("ID").then(client=>{
     if(typeof client.search!=="function" || typeof client.music?.search!=="function") throw Error("missing search");
     console.log("Packaged CommonJS/ESM initialization OK");
   }).catch(error=>{console.error(error);process.exitCode=1});'

@@ -53,7 +53,9 @@ catalog code such as `ID`, `JP`, or `US`. For example:
 `{"query":"Daft Punk","type":"song","location":"JP"}`. Codes use ISO 3166-1
 alpha-2 format, are trimmed and case-insensitive, and must be in the [supported
 catalog list](../apps/backend/src/config/yt-music.ts). Invalid or unsupported
-codes return `400`. Omit `location` to use the provider's normal default.
+codes return `400`. Omit `location` to use the room's search region, or the
+provider default when the room has none. An explicit `location` overrides the
+room region for that request only.
 Location affects search results only; the host player still determines which
 tracks can play. The room must still allow video search to use `type: "video"`.
 
@@ -71,6 +73,11 @@ Settings are `maxQueueSize` and `minimumVotes` (integers from 1 through
 applying any changes. Guests cannot read or edit this settings object. A
 successful update publishes fresh room snapshots so connected guests receive
 updated capabilities. Telegram room settings remain managed through `/config`.
+
+Web-room hosts can choose **Search region** in **Room settings**. In the API,
+`GET /room/settings` includes the current `searchLocation` and the supported
+codes in `searchLocations`. Send `{"searchLocation":"JP"}` to set the room
+region, or `{"searchLocation":null}` to reset it to the provider default.
 
 Web-room hosts can also set `guestRequestLimit` (0–100 tracks, default 0 for
 unlimited) and `guestRequestPeriodMinutes` (1–1440, default 10). Telegram admins

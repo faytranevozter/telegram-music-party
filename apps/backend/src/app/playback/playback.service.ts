@@ -343,7 +343,7 @@ export class PlaybackService {
     async setFeature(
         roomId: string,
         feature: string,
-        value: number | boolean | string,
+        value: number | boolean | string | null,
     ) {
         await this.prisma.feature.update({
             where: {

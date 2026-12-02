@@ -11,8 +11,17 @@ vi.mock('./use-room', () => ({ useRoom: () => ({ state: { name: 'Room', role: ro
 it('shows settings only for a host, not an invited guest', async () => {
     const container = document.createElement('div'); document.body.append(container);
     const root = createRoot(container);
-    const transport = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ roomId: 'room', shareCode: null, maxQueueSize: 10, minimumVotes: 1, dailyPlayNextLimit: 0, playNextCommand: false, allowVideoSearch: false }) });
-    const api = createWebApi('https://example.test', transport as typeof fetch);
+    let settings = { maxQueueSize: 10, minimumVotes: 1, dailyPlayNextLimit: 0, playNextCommand: false, allowVideoSearch: false, searchLocation: null as string | null };
+    const transport = vi.fn<typeof fetch>(async (url, options) => {
+        if (String(url).endsWith('/settings') && options?.method === 'POST') {
+            const patch = JSON.parse(options.body as string);
+            expect(patch).not.toHaveProperty('searchLocations');
+            settings = { ...settings, ...patch };
+            return Response.json(settings);
+        }
+        return Response.json({ roomId: 'room', shareCode: null, ...settings, searchLocations: ['ID', 'JP', 'US'] });
+    });
+    const api = createWebApi('https://example.test', transport);
     const leave = vi.fn(); const revoked = vi.fn();
     room.role = 'guest';
     await act(async () => root.render(<Room api={api} token="token" onLeave={leave} onRevoked={revoked} />));
@@ -26,6 +35,23 @@ it('shows settings only for a host, not an invited guest', async () => {
     expect(panels[0].textContent).toContain('Guest access');
     expect(panels[0].textContent).toContain('Player setup');
     expect(panels[0].textContent).toContain('Maximum queue size');
+    const label = [...container.querySelectorAll('label')].find((item) => item.textContent === 'Search region');
+    const select = document.getElementById(label!.htmlFor) as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect([...select.options].map((option) => option.textContent)).toContain('Japan (JP)');
+    const save = async (region: string) => {
+        await act(async () => {
+            select.value = region;
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await act(async () => select.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    };
+    await save('JP');
+    expect(settings.searchLocation).toBe('JP');
+    expect(select.value).toBe('JP');
+    await save('');
+    expect(settings.searchLocation).toBeNull();
+    expect(select.value).toBe('');
     await act(async () => root.unmount());
     container.remove();
 });

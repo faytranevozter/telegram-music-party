@@ -5,6 +5,7 @@ import type { FlashMessage } from './RoomChrome';
 type NumericField = 'maxQueueSize' | 'minimumVotes' | 'dailyPlayNextLimit' | 'guestRequestLimit' | 'guestRequestPeriodMinutes';
 type Draft = Omit<Settings, NumericField> & Record<NumericField, string>;
 const draftOf = (value: Settings): Draft => ({ ...value, maxQueueSize: String(value.maxQueueSize), minimumVotes: String(value.minimumVotes), dailyPlayNextLimit: String(value.dailyPlayNextLimit), guestRequestLimit: String(value.guestRequestLimit ?? 0), guestRequestPeriodMinutes: String(value.guestRequestPeriodMinutes ?? 10) });
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
 
 function NumberSetting({ label, value, onChange, min, max, disabled, help }: {
     label: string; value: string; onChange: (value: string) => void;
@@ -20,8 +21,11 @@ function NumberSetting({ label, value, onChange, min, max, disabled, help }: {
 
 export function RoomSettings({ api, token, onRevoked, onFlash }: { api: Pick<WebApi, 'settings' | 'updateSettings'>; token: string; onRevoked: () => void; onFlash: (message: FlashMessage) => void }) {
     const requesterDisplayId = useId();
+    const searchRegionId = useId();
+    const [searchRegions, setSearchRegions] = useState<{ code: string; name: string }[]>([]);
     const [draft, setDraft] = useState<Draft>();
     const savedLyrics = useRef<boolean | undefined>(undefined);
+    const savedSearchLocation = useRef<string | null | undefined>(undefined);
     const [attempt, setAttempt] = useState(0);
     const [failed, setFailed] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -29,7 +33,16 @@ export function RoomSettings({ api, token, onRevoked, onFlash }: { api: Pick<Web
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     useEffect(() => {
         const abort = new AbortController();
-        void api.settings(token, abort.signal).then((value) => { if (!abort.signal.aborted) { savedLyrics.current = value.syncedLyrics; setDraft(draftOf(value)); setFailed(false); } }).catch((error: unknown) => {
+        void api.settings(token, abort.signal).then(({ searchLocations, ...value }) => {
+            if (abort.signal.aborted) return;
+            setSearchRegions((searchLocations ?? [])
+                .map((code) => ({ code, name: regionNames.of(code) ?? code }))
+                .sort((a, b) => a.name.localeCompare(b.name, 'en')));
+            savedLyrics.current = value.syncedLyrics;
+            savedSearchLocation.current = value.searchLocation;
+            setDraft(draftOf(value));
+            setFailed(false);
+        }).catch((error: unknown) => {
             if (abort.signal.aborted) return;
             if (error instanceof ApiError && error.http === 401) onRevoked();
             else { setFailed(true); onFlash({ text: explain(error), tone: 'error' }); }
@@ -46,9 +59,14 @@ export function RoomSettings({ api, token, onRevoked, onFlash }: { api: Pick<Web
         }
         setBusy(true);
         try {
-            const { syncedLyrics, ...fields } = draft;
-            const value = await api.updateSettings(token, { ...fields, ...(syncedLyrics !== savedLyrics.current ? { syncedLyrics } : {}), maxQueueSize: Number(draft.maxQueueSize), minimumVotes: Number(draft.minimumVotes), dailyPlayNextLimit: Number(draft.dailyPlayNextLimit), guestRequestLimit: Number(draft.guestRequestLimit), guestRequestPeriodMinutes: Number(draft.guestRequestPeriodMinutes) });
-            if (mounted.current) { savedLyrics.current = value.syncedLyrics; setDraft(draftOf(value)); onFlash({ text: 'Room settings saved.', tone: 'success' }); }
+            const { syncedLyrics, searchLocation, ...fields } = draft;
+            const value = await api.updateSettings(token, { ...fields, ...(syncedLyrics !== savedLyrics.current ? { syncedLyrics } : {}), ...(searchLocation !== savedSearchLocation.current ? { searchLocation } : {}), maxQueueSize: Number(draft.maxQueueSize), minimumVotes: Number(draft.minimumVotes), dailyPlayNextLimit: Number(draft.dailyPlayNextLimit), guestRequestLimit: Number(draft.guestRequestLimit), guestRequestPeriodMinutes: Number(draft.guestRequestPeriodMinutes) });
+            if (mounted.current) {
+                savedLyrics.current = value.syncedLyrics;
+                savedSearchLocation.current = value.searchLocation;
+                setDraft(draftOf(value));
+                onFlash({ text: 'Room settings saved.', tone: 'success' });
+            }
         } catch (error) {
             if (mounted.current) {
                 if (error instanceof ApiError && error.http === 401) onRevoked();
@@ -68,6 +86,14 @@ export function RoomSettings({ api, token, onRevoked, onFlash }: { api: Pick<Web
                     <label className="flex items-center gap-3"><input className="toggle" type="checkbox" checked={draft.playNextCommand} onChange={(event) => setDraft({ ...draft, playNextCommand: event.target.checked })} /> Allow Play Next</label>
                     <NumberSetting label="Daily Play Next limit" min={0} max={2147483647} disabled={!draft.playNextCommand} value={draft.dailyPlayNextLimit} onChange={(dailyPlayNextLimit) => setDraft({ ...draft, dailyPlayNextLimit })} help="Per guest; 0 means unlimited." />
                     <label className="flex items-center gap-3"><input className="toggle" type="checkbox" checked={draft.allowVideoSearch} onChange={(event) => setDraft({ ...draft, allowVideoSearch: event.target.checked })} /> Allow video search</label>
+                    {searchRegions.length > 0 && <fieldset className="fieldset py-0">
+                        <label className="label" htmlFor={searchRegionId}>Search region</label>
+                        <select id={searchRegionId} className="select w-full" aria-describedby={`${searchRegionId}-help`} value={draft.searchLocation ?? ''} onChange={(event) => setDraft({ ...draft, searchLocation: event.target.value || null })}>
+                            <option value="">Use server default</option>
+                            {searchRegions.map(({ code, name }) => <option key={code} value={code}>{name} ({code})</option>)}
+                        </select>
+                        <p id={`${searchRegionId}-help`} className="label whitespace-normal">Chooses the search catalog for everyone in the room. The host player still determines what can play.</p>
+                    </fieldset>}
                     {draft.syncedLyrics !== undefined && <label className="flex items-center gap-3"><input className="toggle" type="checkbox" checked={draft.syncedLyrics} onChange={(event) => setDraft({ ...draft, syncedLyrics: event.target.checked })} /> Synced lyrics in the web room</label>}
                     <NumberSetting label="Tracks per guest" min={0} max={100} value={draft.guestRequestLimit} onChange={(guestRequestLimit) => setDraft({ ...draft, guestRequestLimit })} help="Queue and Play Next combined. 0 means unlimited." />
                     <NumberSetting label="Limit period (minutes)" min={1} max={1440} value={draft.guestRequestPeriodMinutes} onChange={(guestRequestPeriodMinutes) => setDraft({ ...draft, guestRequestPeriodMinutes })} />
