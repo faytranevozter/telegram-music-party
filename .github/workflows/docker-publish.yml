@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 # GITHUB_TOKEN needs packages:write. If push fails with write_package denied,
 # either link the GHCR package to this repo (Package settings → Manage Actions
@@ -54,10 +55,11 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           # Rolling tags are explicit so SQLite never overwrites :latest.
+          # Manual builds publish only commit tags, leaving release tags alone.
           flavor: latest=false
           tags: |
-            type=semver,pattern={{version}},suffix=${{ matrix.suffix }}
-            type=raw,value=${{ matrix.rolling-tag }}
+            type=semver,pattern={{version}},suffix=${{ matrix.suffix }},enable=${{ github.event_name == 'push' }}
+            type=raw,value=${{ matrix.rolling-tag }},enable=${{ github.event_name == 'push' }}
             type=sha,format=short,prefix=,suffix=${{ matrix.suffix }}
 
       - name: Build and push
