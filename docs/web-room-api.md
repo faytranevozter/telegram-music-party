@@ -49,6 +49,8 @@ only the configured origin. HTTP tools without an Origin header can use the API.
 | `GET /room` | Room name, role, queue, current track, player availability and capabilities |
 | `GET /room/autoplay` | Read-only preview of up to five upcoming non-requested player tracks; `{status: 'ok', tracks: [{videoId, title, artist}]}` or `{status: 'offline' \| 'unavailable' \| 'timeout'}`. Hosts and guests can read it; 20 reads per actor per minute. |
 | `GET /room/setup` | Host-only extension room ID and current guest invite code |
+| `GET /room/recently-played` | `{asOf, windowSeconds, items: [{playbackId, videoId, title, artist, startedAt}]}`; up to ten qualified plays from the last 24 hours. |
+| `POST /room/recently-played/requests` | `{playbackId}` → `{status: 'added'}`; append the exact track using normal room request limits. |
 | `GET /room/settings` | Host-only: current room settings |
 | `POST /room/settings` | Host-only: nonempty partial settings object; returns all settings |
 | `POST /room/search` | `{query, type?, location?}`; returns display metadata and a five-minute room/actor-scoped `selectionId` |
@@ -110,6 +112,15 @@ Telegram's `/queue`. HTTP and live queue tracks include only an optional
 `requesterLabel`: the saved display name in name mode, `Anonymous` in anonymous
 mode, or omitted in hidden mode. Identity references are never included. Autoplay
 and now-playing responses do not carry requester labels.
+
+Recently Played is available to admitted guests and hosts, including plays from
+before they joined. It excludes the active playback instance, keeps earlier
+repeats, and omits historical requester information. The lookback is independent
+of analytics retention. `recentlyPlayedRevision` in room state signals when to
+refetch the list. Queue again accepts only a playback still in that bounded list,
+works while the player is offline, and is blocked for the current video and
+during Mix playback. In songs-only rooms it requires an exact match in the song
+catalog. Playback may still be refused by the host’s YouTube Music player.
 
 Connect to Socket.IO namespace `/web-room` with `auth.token` and the configured
 Origin. It emits full `room:state` snapshots, including an initial state after

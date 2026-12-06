@@ -50,6 +50,8 @@ describe('AnalyticsService playback recording', () => {
 
     const existingSession = (overrides: Record<string, unknown> = {}) => ({
         id: 'playback-1',
+        roomId: 'room-1',
+        videoId: 'video-1',
         requestId: null,
         title: 'Song',
         artist: 'Artist',
@@ -95,6 +97,28 @@ describe('AnalyticsService playback recording', () => {
             qualified: false,
             completed: false,
         });
+    });
+
+    it('merges a qualifying report that lost the initial create race', async () => {
+        prisma.playbackSession.findUnique
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(existingSession());
+        prisma.playbackSession.create.mockRejectedValueOnce({ code: 'P2002' });
+        await expect(
+            service.recordPlayback(report({ listenedMs: 31_000 })),
+        ).resolves.toBe(true);
+        expect(firstCall(prisma.playbackSession.update).data).toMatchObject({
+            qualified: true,
+            listenedMs: 31_000,
+        });
+    });
+
+    it('rejects a playback ID already associated with another room', async () => {
+        prisma.playbackSession.findUnique.mockResolvedValueOnce(
+            existingSession({ roomId: 'other' }),
+        );
+        await expect(service.recordPlayback(report())).resolves.toBeNull();
+        expect(prisma.playbackSession.update).not.toHaveBeenCalled();
     });
 
     it('deduplicates a retried start instead of resetting progress', async () => {
@@ -261,7 +285,7 @@ describe('AnalyticsService playback recording', () => {
 
         await service.recordPlayback(report({ requestId: 'request-1' }));
 
-        expect(firstCall(prisma.songRequest.update).data).toEqual({
+        expect(firstCall(prisma.songRequest.updateMany).data).toEqual({
             outcome: 'started',
         });
     });

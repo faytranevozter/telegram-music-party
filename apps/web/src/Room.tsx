@@ -14,6 +14,7 @@ import { QueueActions } from './QueueActions';
 import { AutoplayPreview } from './AutoplayPreview';
 import { LyricsPanel } from './LyricsPanel';
 import { PlaybackProgress } from './PlaybackProgress';
+import { RecentlyPlayedPanel } from './RecentlyPlayedPanel';
 
 const playbackActions = Object.keys(controlLabels) as Control[];
 const desktopQuery = '(min-width: 48rem)';
@@ -193,10 +194,12 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                         return <SearchTrackRow key={song.selectionId} cover={<TrackCover videoId={song.videoId} thumbnailUrl={song.thumbnailUrl} />} title={song.title} detail={`${song.artistName ?? song.channelName ?? 'Unknown artist'}${duration ? ` · ${duration}` : ''}`} actions={<QueueActions title={song.title} queued={queued} busy={busy || !!inMix} playNext={state.capabilities.playNext} remaining={state.capabilities.playNextRemaining} onAdd={(position) => addTrack(song, position)} />} />; })}</ul>}
                     {state.capabilities.playNext && state.capabilities.playNextRemaining !== null && <p>Play Next uses left today: {state.capabilities.playNextRemaining}</p>}
                 </div></section>
-                <UpNextPanel hiddenOnMobile={panel !== 'queue'} tracks={state.queue.map((track, index) => ({ key: `${track.videoId}:${index}`, ...queueTrackDisplay(track.title), requesterLabel: track.requesterLabel }))}
-                    autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => setShowAutoplay(event.target.checked)} /> Show autoplay</label>}
-                    autoplayPreview={showAutoplay && (desktop || panel === 'queue') && <AutoplayPreview api={api} token={token} online={state.playerOnline} requestedCount={state.queue.length} onRevoked={onRevoked} />}>
-                </UpNextPanel>
+                <div className={`gap-4 ${panel === 'queue' ? 'grid' : 'hidden md:grid'}`}>
+                    <UpNextPanel hiddenOnMobile={false} tracks={state.queue.map((track, index) => ({ key: `${track.videoId}:${index}`, ...queueTrackDisplay(track.title), requesterLabel: track.requesterLabel }))}
+                        autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => setShowAutoplay(event.target.checked)} /> Show autoplay</label>}
+                        autoplayPreview={showAutoplay && (desktop || panel === 'queue') && <AutoplayPreview api={api} token={token} online={state.playerOnline} requestedCount={state.queue.length} onRevoked={onRevoked} />} />
+                    {state.recentlyPlayedRevision !== undefined && <RecentlyPlayedPanel key={token} api={api} token={token} state={state} live={live} busy={busy} act={act} refreshRoom={refresh} onRevoked={onRevoked} />}
+                </div>
             </div>
         </>}
         <RoomFlash message={feedback} onDismiss={dismissFeedback} />

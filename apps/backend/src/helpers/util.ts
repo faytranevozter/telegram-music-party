@@ -5,8 +5,9 @@ export const decodeRoomID = (roomID: string): string =>
     Buffer.from(roomID, 'base64').toString();
 
 export const formatDuration = (duration: number): string => {
-    const minutes = Math.floor(duration / 60);
-    const seconds = duration % 60;
+    const wholeSeconds = Math.floor(duration);
+    const minutes = Math.floor(wholeSeconds / 60);
+    const seconds = wholeSeconds % 60;
     return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 };
 

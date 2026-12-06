@@ -1,7 +1,10 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from 'src/platform/prisma.service';
 import { ENV } from 'src/config/env';
-import type { PlaybackReport } from 'src/types/analytics.type';
+import {
+    MAX_PLAYBACK_FUTURE_SKEW_MS,
+    type PlaybackReport,
+} from 'src/types/analytics.type';
 import {
     isCompletedPlay,
     isQualifiedPlay,
@@ -11,6 +14,8 @@ import {
     STALE_SESSION_MS,
     type StatsPeriod,
 } from './analytics.util';
+
+export const RECENT_PLAY_WINDOW_SECONDS = 86_400;
 
 export interface RoomOverview {
     label: string;
@@ -174,10 +179,16 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
      * only raise the observed listening time, and an end report never
      * resurrects a finished session.
      */
-    async recordPlayback(report: PlaybackReport): Promise<void> {
+    async recordPlayback(report: PlaybackReport): Promise<boolean | null> {
         const existing = await this.prisma.playbackSession.findUnique({
             where: { id: report.playbackId },
         });
+        if (
+            existing &&
+            (existing.roomId !== report.roomId ||
+                existing.videoId !== report.videoId)
+        )
+            return null;
 
         // Only trust a request correlation that belongs to this room and track.
         const reportedRequestId =
@@ -213,6 +224,7 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
             (endReason === 'completed' &&
                 isCompletedPlay(listenedMs, durationMs));
 
+        let statusChanged = false;
         if (!existing) {
             try {
                 await this.prisma.playbackSession.create({
@@ -239,9 +251,9 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
                     },
                 });
             } catch (error) {
-                // Duplicate start reports race on the primary key; the other
-                // path already persisted this session.
+                // Merge this observation into the row created by the winner.
                 if ((error as { code?: string }).code !== 'P2002') throw error;
+                return this.recordPlayback(report);
             }
         } else {
             // A reconnect after an interrupted close resumes the same playback.
@@ -268,6 +280,7 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
                 nextStatus = 'open';
             }
 
+            statusChanged = nextStatus !== existing.status;
             await this.prisma.playbackSession.update({
                 where: { id: existing.id },
                 data: {
@@ -296,12 +309,78 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
                 report.endReason,
             );
             if (outcome !== request.outcome) {
-                await this.prisma.songRequest.update({
-                    where: { id: request.id },
-                    data: { outcome },
-                });
+                await this.prisma.songRequest
+                    .updateMany({
+                        where: { id: request.id, outcome: request.outcome },
+                        data: { outcome },
+                    })
+                    .catch((error) =>
+                        console.error('request outcome update failed', error),
+                    );
             }
         }
+        return (
+            qualified &&
+            (!existing?.qualified ||
+                Boolean(report.title && report.title !== existing.title) ||
+                Boolean(report.artist && report.artist !== existing.artist) ||
+                statusChanged)
+        );
+    }
+
+    async listQualifiedRecentPlays(
+        roomId: string,
+        activeId: string | null,
+        activeUnknown: boolean,
+        asOf = new Date(),
+    ) {
+        const items: {
+            id: string;
+            videoId: string;
+            title: string;
+            artist: string;
+            durationMs: number | null;
+            startedAt: Date;
+        }[] = [];
+        let cursor: string | undefined;
+        const batchSize = 20;
+        while (items.length < 10) {
+            const rows = await this.prisma.playbackSession.findMany({
+                where: {
+                    roomId,
+                    qualified: true,
+                    startedAt: {
+                        gt: new Date(
+                            asOf.getTime() - RECENT_PLAY_WINDOW_SECONDS * 1000,
+                        ),
+                        lte: new Date(
+                            asOf.getTime() + MAX_PLAYBACK_FUTURE_SKEW_MS,
+                        ),
+                    },
+                    ...(activeId ? { id: { not: activeId } } : {}),
+                    ...(activeUnknown ? { status: { not: 'open' } } : {}),
+                },
+                orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+                ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+                take: batchSize,
+                select: {
+                    id: true,
+                    videoId: true,
+                    title: true,
+                    artist: true,
+                    durationMs: true,
+                    startedAt: true,
+                },
+            });
+            items.push(
+                ...rows.filter(({ videoId }) =>
+                    /^[A-Za-z0-9_-]{11}$/.test(videoId),
+                ),
+            );
+            if (rows.length < batchSize) break;
+            cursor = rows[rows.length - 1].id;
+        }
+        return items.slice(0, 10);
     }
 
     /** Close a room's open sessions when the admitted device leaves. */

@@ -1,4 +1,4 @@
-import { getPlaybackState, getVideoId } from "./playback";
+import { getPlaybackState, getVideoId, readTrackTimeline } from "./playback";
 import { readCurrentAlbum, readMixQueue } from "./player-queue";
 
 export type PlayerState = {
@@ -12,7 +12,7 @@ export type PlayerState = {
     adPlaying: boolean;
 };
 
-const isAdPlaying = () => document.querySelector("#movie_player.ad-showing") !== null;
+export const isAdPlaying = () => document.querySelector("#movie_player.ad-showing") !== null;
 
 function isMix() {
     // Autoplay can also put an RD playlist in the URL when it advances.
@@ -71,6 +71,7 @@ export function watchPlayerState(
         const ad = isAdPlaying();
         const videoId = !empty && !ad && el && !el.ended && state !== "standby"
             ? getVideoId(true) : null;
+        const timeline = videoId ? readTrackTimeline(el) : null;
         const now = performance.now();
         if (videoId && videoId !== clockVideoId) {
             clockVideoId = videoId;
@@ -80,7 +81,7 @@ export function watchPlayerState(
         }
         if (ad !== lastAd) force = true;
         lastAd = ad;
-        if (!videoId || !Number.isFinite(el.duration) || el.duration <= 0 || !Number.isFinite(el.currentTime)) {
+        if (!videoId || !timeline) {
             if (lastClock) reportClock(null);
             lastClock = null;
             if (!ad && (empty || el?.ended)) clockVideoId = null;
@@ -90,8 +91,8 @@ export function watchPlayerState(
         clockSentAt = now;
         lastClock = {
             videoId, generation,
-            durationMs: Math.round(el.duration * 1000),
-            positionMs: Math.round(Math.max(0, Math.min(el.currentTime, el.duration)) * 1000),
+            durationMs: Math.round(timeline.duration * 1000),
+            positionMs: Math.round(timeline.position * 1000),
             rate: el.playbackRate,
             advancing: state === "playing" && !buffering && !el.seeking && el.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA,
             album: readCurrentAlbum(videoId),

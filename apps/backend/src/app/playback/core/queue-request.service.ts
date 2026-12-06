@@ -38,6 +38,9 @@ export type RequestSongInput = {
     actor: Actor;
     loadSong: () => Promise<Song | null | undefined>;
     webGuestQuota?: { limit: number; periodMinutes: number };
+    refreshPolicy?: () => Promise<
+        Pick<RequestSongInput, 'room' | 'webGuestQuota'>
+    >;
 };
 
 /**
@@ -63,7 +66,10 @@ export class QueueRequestService {
     private async requestLocked(
         input: RequestSongInput,
     ): Promise<RequestSongResult> {
-        const { room, videoId, position, actor } = input;
+        const { videoId, position, actor } = input;
+        const { room, webGuestQuota } = input.refreshPolicy
+            ? await input.refreshPolicy()
+            : input;
         const playNext = position === 'next';
 
         if (playNext && room.Feature?.playNextCommand !== true) {
@@ -115,8 +121,8 @@ export class QueueRequestService {
 
         const label = describeSongPlain(song).plain;
         let reservationId: string | undefined;
-        if (input.webGuestQuota && input.webGuestQuota.limit > 0) {
-            const { limit, periodMinutes } = input.webGuestQuota;
+        if (webGuestQuota && webGuestQuota.limit > 0) {
+            const { limit, periodMinutes } = webGuestQuota;
             const reservation = await this.guestQuota
                 .reserve(room.id, actor.userRef, limit, periodMinutes)
                 .catch(() => {

@@ -89,6 +89,7 @@ export class WebRoomStateService {
                 };
             }),
             playerOnline,
+            recentlyPlayedRevision: this.player.recentlyPlayedRevision(roomId),
             playerState: playerOnline
                 ? this.player.currentPlayerState(roomId)
                 : null,

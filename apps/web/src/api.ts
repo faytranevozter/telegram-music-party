@@ -20,11 +20,14 @@ export type RoomState = {
     playbackClock?: PlaybackClock;
     timelineClock?: PlaybackClock;
     syncedLyrics?: boolean;
+    recentlyPlayedRevision?: number;
     voteProgress?: { count: number; required: number; hasVoted: boolean };
     nowPlaying: (Track & { artist: string }) | null;
     playerState?: { state: 'playing' | 'paused' | 'standby'; volume: number | null; muted: boolean | null; mix?: boolean; adPlaying?: boolean } | null;
     capabilities: { controls: Control[]; playNext: boolean; playNextRemaining: number | null; videoSearch: boolean };
 };
+export type RecentPlay = { playbackId: string; videoId: string; title: string; artist: string | null; startedAt: string };
+export type RecentlyPlayed = { asOf: string; windowSeconds: number; items: RecentPlay[] };
 export type Selection = Track & {selectionId: string; artistName: string | null; channelName: string | null; thumbnailUrl: string | null; durationSeconds: number | null};
 type Admission = { token: string; expiresAt: number; room: {name: string} };
 export type Setup = { roomId: string; shareCode: string | null };
@@ -59,6 +62,8 @@ export function createWebApi(origin: string, transport: typeof fetch = fetch) {
         openTelegramHost: (code: string) => request<Admission>('rooms/telegram-host', undefined, { code }),
         state: (token: string, signal?: AbortSignal) => request<RoomState>('room', token, undefined, signal),
         autoplay: (token: string, signal?: AbortSignal) => request<AutoplayPreviewResult>('room/autoplay', token, undefined, signal),
+        recentlyPlayed: (token: string, signal?: AbortSignal) => request<RecentlyPlayed>('room/recently-played', token, undefined, signal),
+        queueRecentPlay: (token: string, playbackId: string) => request<{status: 'added'}>('room/recently-played/requests', token, { playbackId }),
         lyrics: (token: string, signal?: AbortSignal) => request<LyricsResult>('room/lyrics', token, undefined, signal),
         search: (token: string, query: string, type: 'song' | 'video', signal?: AbortSignal) => request<Selection[]>('room/search', token, { query, type }, signal),
         queue: (token: string, selectionId: string, position: 'end' | 'next') => request('room/requests', token, { selectionId, position }),
@@ -79,6 +84,10 @@ export function explain(error: unknown, fallback = 'Could not reach the party se
     const messages: Record<string, string> = {
         'selection-not-found': 'Could not refresh this track. Try adding it again.',
         'track-unavailable': 'This track is no longer in the search results.',
+        'recent-play-not-found': 'This play is no longer in Recently Played.',
+        'track-currently-playing': 'This track is playing now. Try again once it ends.',
+        'player-state-unavailable': 'The host’s player is getting ready. Try again in a moment.',
+        'video-disabled': 'This room only allows songs, and this track couldn’t be verified as a song.',
         'queue-full': 'The queue is full. Try again after a song starts.',
         duplicate: 'That song is already in the queue.',
         'limit-reached': 'You’ve used today’s Play Next allowance.',

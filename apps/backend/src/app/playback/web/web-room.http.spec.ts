@@ -16,6 +16,10 @@ it('joins through HTTP, rejects extra fields, and requires room authentication',
         .fn()
         .mockResolvedValue({ room: { id: 'room-id' }, actor });
     const search = jest.fn().mockResolvedValue([]);
+    const recentlyPlayed = jest
+        .fn()
+        .mockResolvedValue({ items: [], windowSeconds: 86400 });
+    const requestRecentPlay = jest.fn().mockResolvedValue({ status: 'added' });
     const module = await Test.createTestingModule({
         controllers: [WebRoomController],
         providers: [
@@ -24,7 +28,10 @@ it('joins through HTTP, rejects extra fields, and requires room authentication',
                 provide: WebRateLimitService,
                 useValue: { require: requireLimit },
             },
-            { provide: WebRoomService, useValue: { search } },
+            {
+                provide: WebRoomService,
+                useValue: { search, recentlyPlayed, requestRecentPlay },
+            },
             { provide: WebRoomStateService, useValue: {} },
             { provide: WebRoomSettingsService, useValue: {} },
         ],
@@ -85,6 +92,45 @@ it('joins through HTTP, rejects extra fields, and requires room authentication',
             ['room-id', actor, 'test song', 'song', undefined],
             ['room-id', actor, 'test song', 'video', 'JP'],
         ]);
+
+        const recent = `${url}/room/recently-played`;
+        const headers = {
+            authorization: 'Bearer test-session',
+            'content-type': 'application/json',
+        };
+        expect((await fetch(recent)).status).toBe(401);
+        const response = await fetch(recent, { headers });
+        expect(response.status).toBe(200);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(await response.json()).toEqual({
+            items: [],
+            windowSeconds: 86400,
+        });
+        expect(recentlyPlayed).toHaveBeenCalledWith('room-id');
+        expect(requireLimit).toHaveBeenCalledWith(
+            'recently-played',
+            actor.userRef,
+            20,
+        );
+
+        const replay = (body: object) =>
+            fetch(`${recent}/requests`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(body),
+            });
+        expect(
+            (await replay({ playbackId: 'play-1', roomId: 'other' })).status,
+        ).toBe(400);
+        expect((await replay({ playbackId: '/bad' })).status).toBe(400);
+        expect((await replay({ playbackId: 'play-1' })).status).toBe(201);
+        expect(requestRecentPlay).toHaveBeenCalledTimes(1);
+        expect(requestRecentPlay).toHaveBeenCalledWith(
+            'room-id',
+            actor,
+            'play-1',
+            expect.any(Function),
+        );
     } finally {
         await app.close();
     }

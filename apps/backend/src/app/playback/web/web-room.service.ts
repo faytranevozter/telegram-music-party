@@ -4,11 +4,16 @@ import {
     Inject,
     Injectable,
     NotFoundException,
+    ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import Keyv from 'keyv';
 import { YTMusicService } from 'src/platform/yt-music.service';
 import type { Song } from 'src/types/cache.type';
+import {
+    AnalyticsService,
+    RECENT_PLAY_WINDOW_SECONDS,
+} from 'src/app/analytics/analytics.service';
 import type { Actor } from '../core/actor';
 import { QueueRequestService } from '../core/queue-request.service';
 import { VoteService } from '../core/vote.service';
@@ -44,6 +49,7 @@ export class WebRoomService {
         private readonly player: PlaybackGateway,
         private readonly queue: QueueRequestService,
         private readonly votes: VoteService,
+        private readonly analytics: AnalyticsService,
     ) {
         this.lyricsProvider = new WebRoomLyrics(searchProvider);
     }
@@ -180,8 +186,102 @@ export class WebRoomService {
         );
         if (!song)
             throw new NotFoundException({ status: 'selection-not-found' });
+        return this.enqueue(await this.room(roomId), actor, song, position);
+    }
+
+    private async recentPlays(roomId: string, asOf: Date) {
+        const online = await this.player.playerOnline(roomId);
+        const context = this.player.recentPlaybackContext(roomId, online);
+        const items = await this.analytics
+            .listQualifiedRecentPlays(
+                roomId,
+                context.activeId,
+                context.activeUnknown,
+                asOf,
+            )
+            .catch(() => {
+                throw new ServiceUnavailableException();
+            });
+        return { online, context, items };
+    }
+
+    async recentlyPlayed(roomId: string) {
+        const asOf = new Date();
+        const { items } = await this.recentPlays(roomId, asOf);
+        return {
+            asOf,
+            windowSeconds: RECENT_PLAY_WINDOW_SECONDS,
+            items: items.map(({ id, videoId, title, artist, startedAt }) => ({
+                playbackId: id,
+                videoId,
+                title: title || 'Unknown track',
+                artist: artist || null,
+                startedAt,
+            })),
+        };
+    }
+
+    private async replayCandidate(roomId: string, playbackId: string) {
+        const { online, context, items } = await this.recentPlays(
+            roomId,
+            new Date(),
+        );
+        const row = items.find(({ id }) => id === playbackId);
+        if (!row)
+            throw new NotFoundException({ status: 'recent-play-not-found' });
+        if (online && this.player.currentPlayerState(roomId)?.mix)
+            throw new ConflictException({ status: 'player-in-mix' });
+        if (online && context.currentVideoId === row.videoId)
+            throw new ConflictException({ status: 'track-currently-playing' });
+        if (context.activeUnknown && !context.currentVideoId)
+            throw new ConflictException({ status: 'player-state-unavailable' });
+        return row;
+    }
+
+    async requestRecentPlay(
+        roomId: string,
+        actor: Actor,
+        playbackId: string,
+        reauthorize: () => Promise<unknown>,
+    ) {
         const room = await this.room(roomId);
+        const row = await this.replayCandidate(roomId, playbackId);
+        const allowVideo = room.Feature?.allowVideoSearch === true;
+        const catalogSong = allowVideo
+            ? undefined
+            : (
+                  await this.searchProvider.searchSongs(
+                      [row.title, row.artist].filter(Boolean).join(' '),
+                      'song',
+                      room.Feature?.searchLocation ?? undefined,
+                  )
+              ).find(({ videoId }) => videoId === row.videoId);
+        if (!allowVideo && !catalogSong)
+            throw new ForbiddenException({ status: 'video-disabled' });
+        const song: Song = catalogSong ?? {
+            videoId: row.videoId,
+            title: row.title || 'Unknown track',
+            artistName: null,
+            channelName: null,
+            durationSeconds: row.durationMs ? row.durationMs / 1000 : null,
+            thumbnailUrl: null,
+        };
+        return this.enqueue(room, actor, song, 'end', async () => {
+            await reauthorize();
+            const latest = await this.room(roomId);
+            await this.replayCandidate(roomId, playbackId);
+            if (!catalogSong && !latest.Feature?.allowVideoSearch)
+                throw new ForbiddenException({ status: 'video-disabled' });
+            return this.requestPolicy(latest, actor);
+        });
+    }
+
+    private async requestPolicy(
+        room: Awaited<ReturnType<WebRoomService['room']>>,
+        actor: Actor,
+    ) {
         const feature = room.Feature;
+        const roomId = room.id;
         if (this.player.currentPlayerState(roomId)?.mix)
             throw new ConflictException({ status: 'player-in-mix' });
         const webGuestQuota =
@@ -194,9 +294,22 @@ export class WebRoomService {
                       periodMinutes: feature.guestRequestPeriodMinutes,
                   }
                 : undefined;
+        return { room, webGuestQuota };
+    }
+
+    private async enqueue(
+        room: Awaited<ReturnType<WebRoomService['room']>>,
+        actor: Actor,
+        song: Song,
+        position: 'end' | 'next',
+        refreshPolicy?: () => ReturnType<WebRoomService['requestPolicy']>,
+    ) {
+        const policy = refreshPolicy
+            ? { room }
+            : await this.requestPolicy(room, actor);
         const result = await this.queue.request({
-            room,
-            webGuestQuota,
+            ...policy,
+            ...(refreshPolicy ? { refreshPolicy } : {}),
             actor,
             videoId: song.videoId,
             position,

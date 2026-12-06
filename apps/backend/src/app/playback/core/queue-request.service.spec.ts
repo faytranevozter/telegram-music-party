@@ -153,6 +153,12 @@ describe('describeSongPlain', () => {
             describeSongPlain({ ...song, durationSeconds: null }).plain,
         ).toContain('[Duration unavailable]');
     });
+
+    it('writes whole seconds in queue labels for fractional playback durations', () => {
+        expect(describeSongPlain({ ...song, durationSeconds: 363.751 }).plain).toBe(
+            'Title - Artist [6:03]',
+        );
+    });
 });
 
 describe('QueueRequestService.request', () => {

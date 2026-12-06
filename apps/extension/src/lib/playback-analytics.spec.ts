@@ -8,7 +8,8 @@ const playbackMock = vi.hoisted(() => ({
     el: null as unknown as HTMLVideoElement,
 }));
 
-vi.mock("./playback", () => ({
+vi.mock("./playback", async (importOriginal) => ({
+    ...await importOriginal<typeof import("./playback")>(),
     getPlaybackState: () => ({
         song: playbackMock.song,
         artist: playbackMock.artist,

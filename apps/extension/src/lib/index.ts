@@ -88,16 +88,6 @@ type PlaybackNotification =
     | { type: "lyrics"; text: string | null }
     | { type: "queue-unavailable"; videoId: string; song: string; requestId?: string };
 
-function getYtQueueVideoIds(): Set<string> {
-    const ids = new Set<string>();
-    for (const item of readPlayerQueue().items) {
-        ids.add(item.url);
-    }
-    const currentId = getVideoId();
-    if (currentId) ids.add(currentId);
-    return ids;
-}
-
 /**
  * Videos the player still has ahead of it. Adding a track that only sits in the
  * player's history (or in the automix preview) must re-queue it, otherwise the
@@ -108,7 +98,7 @@ function getUpcomingVideoIds(): Set<string> {
 }
 
 function getMissingQueueIds(serverQueues: Queue[]): string[] {
-    const existing = getYtQueueVideoIds();
+    const existing = getUpcomingVideoIds();
     const missing: string[] = [];
     for (const item of serverQueues) {
         if (!item.url || existing.has(item.url)) continue;
@@ -304,11 +294,26 @@ document.addEventListener("DOMContentLoaded", async () => {
     const ROOM_ID = config.roomId as string;
     let queues: Queue[] = [];
     let hasSynced = false;
-    // Durable request IDs survive queue cleanup, so a song that starts right as
-    // it is removed from the local queue still keeps its requester attribution.
+    // Both the DOM start notification and analytics observe a track start.
+    // Each may claim the pending request once, in either order.
     const requestIds = new Map<string, string>();
+    let claimedRequest: { videoId: string; id: string; observer: 'dom' | 'analytics'; at: number } | undefined;
     const rememberRequest = (url: string, requestId?: string) => {
         if (url && requestId) requestIds.set(url, requestId);
+    };
+    const claimRequest = (videoId: string, observer: 'dom' | 'analytics') => {
+        const now = performance.now();
+        if (claimedRequest?.videoId === videoId && claimedRequest.observer !== observer && now - claimedRequest.at < 5_000) {
+            const { id } = claimedRequest;
+            claimedRequest = undefined;
+            return id;
+        }
+        claimedRequest = undefined;
+        const id = requestIds.get(videoId);
+        if (!id) return null;
+        requestIds.delete(videoId);
+        claimedRequest = { videoId, id, observer, at: now };
+        return id;
     };
 
     console.log("Current config:", config);
@@ -349,7 +354,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     startPlaybackAnalytics({
         socket,
         getRoomId: () => ROOM_ID,
-        getRequestId: (videoId) => requestIds.get(videoId) ?? null,
+        getRequestId: (videoId) => claimRequest(videoId, "analytics"),
     });
 
     const sendPlaybackNotification = (
@@ -408,6 +413,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         for (const item of attempted) {
             if (!refused.has(item.url) || !queues.includes(item)) continue;
             queues = queues.filter((entry) => entry !== item);
+            if (requestIds.get(item.url) === item.requestId) requestIds.delete(item.url);
             removed.push(item);
         }
         if (!removed.length) return;
@@ -524,6 +530,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // handle incoming messages
     socket.on("joined", async (data: Array<Queue & { title?: string }>, capabilities?: { playerState?: boolean; playbackClock?: boolean }) => {
+        requestIds.clear();
         for (const item of data) {
             // Queue rows reuse the durable request ID.
             rememberRequest(item.url, item.id);
@@ -580,6 +587,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     // handle on leave
     socket.on("leave", async () => {
         hasSynced = false;
+        requestIds.clear();
+        claimedRequest = undefined;
         setBridgeSession({
             joined: false,
             queues: [],
@@ -770,7 +779,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         socket.emit("started", {
             roomId: ROOM_ID,
             videoId: videoId,
-            requestId: videoId ? requestIds.get(videoId) : undefined,
+            requestId: videoId ? claimRequest(videoId, "dom") ?? undefined : undefined,
         });
 
         sendPlaybackNotification({

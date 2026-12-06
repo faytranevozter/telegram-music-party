@@ -10,7 +10,13 @@ export class WebRateLimitService {
     constructor(@Inject('KEYV_CACHE') private readonly cache: Keyv) {}
 
     async require(
-        kind: 'entry' | 'search' | 'mutation' | 'autoplay' | 'lyrics',
+        kind:
+            | 'entry'
+            | 'search'
+            | 'mutation'
+            | 'autoplay'
+            | 'lyrics'
+            | 'recently-played',
         subject: string,
         max: number,
     ) {

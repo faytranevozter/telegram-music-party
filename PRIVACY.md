@@ -12,6 +12,8 @@ The Extension is not affiliated with YouTube, Google, Chrome, or Telegram.
 
 Guests can join a room without a Telegram account. The room server uses the invite code to grant access and your chosen nickname in the signed session token. The room page stores that token and its expiry in the current tab's session storage, along with a digest used to match the invite. When you join as a guest or start a room on the web, the room page remembers your nickname in the browser's local storage to prefill both forms on future visits to the same site. The server attributes song requests and votes to a random participant reference rather than your Telegram account. It uses connection addresses and participant references to rate-limit access and actions. Leaving clears the current tab's session. Invite rotation or disablement revokes guest access; it does not delete past room activity.
 
+Admitted web room guests and hosts can see up to ten qualifying plays from the last 24 hours, including tracks played before they joined. Recently Played shows the track title, artist, YouTube video ID, and playback start time without the original requester’s identity.
+
 ## Summary
 
 - We do **not** sell your data.

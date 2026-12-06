@@ -25,12 +25,15 @@ export function formatTrackDuration(seconds?: number | null): string | null {
 }
 /** Queue entries currently carry the server's display label, not separate metadata. */
 export function queueTrackDisplay(label: string): { title: string; detail?: string } {
-    const match = /^(.+) \[(\d+(?::\d{2}){1,2}|Duration unavailable)\]$/.exec(label);
+    const match = /^(.+) \[(\d+(?::\d{2})?:(?:\d{2}|\d{1,2}\.\d+)|Duration unavailable)\]$/.exec(label);
     const separator = match?.[1].lastIndexOf(' - ') ?? -1;
     if (!match || separator <= 0 || separator + 3 === match[1].length) return { title: label };
     const artist = match[1].slice(separator + 3);
+    const [whole, fraction] = match[2].split('.');
+    // Older queue rows can contain fractional seconds, sometimes without a leading zero.
+    const duration = fraction ? whole.replace(/:(\d)$/, ':0$1') : whole;
     return {
         title: match[1].slice(0, separator),
-        detail: match[2] === 'Duration unavailable' ? artist : `${artist} · ${match[2]}`,
+        detail: duration === 'Duration unavailable' ? artist : `${artist} · ${duration}`,
     };
 }

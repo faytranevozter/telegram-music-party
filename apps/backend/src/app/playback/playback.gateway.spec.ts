@@ -645,10 +645,14 @@ describe('PlaybackGateway room admission', () => {
         });
         const socket = makeSocket();
 
-        await gateway.onLeave(socket as never, {
-            roomId: 'room',
-            fingerprint: 'mine',
-        });
+        socket.data.session = { roomId: 'room', fingerprint: 'mine' };
+        await gateway.onLeave(
+            { ...socket, rooms: new Set(['room']) } as never,
+            {
+                roomId: 'room',
+                fingerprint: 'mine',
+            },
+        );
 
         expect(socket.leave).toHaveBeenCalledWith('room');
         expect(service.removeDevice).toHaveBeenCalledWith('room', 'mine');
@@ -695,7 +699,7 @@ describe('PlaybackGateway playback reports', () => {
             id: 'device',
             fingerprint: 'device-1',
         });
-        recordPlayback.mockResolvedValue(undefined);
+        recordPlayback.mockResolvedValue(false);
         gateway = new PlaybackGateway(
             {
                 getRoomDevice,
@@ -716,6 +720,37 @@ describe('PlaybackGateway playback reports', () => {
         );
         // Analytics is independent of Telegram notifications.
         expect(sendPlaybackNotification).not.toHaveBeenCalled();
+    });
+
+    it('invalidates recent plays after persistence and ignores late reports for active identity', async () => {
+        const changed = jest.fn();
+        gateway.watchRoomChanges(changed);
+        const socket = makeSocket() as never;
+        const first = report();
+        let commit!: (changed: boolean) => void;
+        recordPlayback.mockReturnValueOnce(
+            new Promise<boolean>((resolve) => {
+                commit = resolve;
+            }),
+        );
+        const writing = gateway.onPlaybackReport(socket, first);
+        const next = {
+            ...first,
+            playbackId: 'newer',
+            startedAt: new Date(Date.parse(first.startedAt) + 1).toISOString(),
+        };
+        const starting = gateway.onPlaybackReport(socket, next);
+        expect(gateway.recentlyPlayedRevision('room')).toBe(0);
+        expect(changed).not.toHaveBeenCalled();
+        commit(true);
+        await Promise.all([writing, starting]);
+        const revision = gateway.recentlyPlayedRevision('room');
+        await gateway.onPlaybackReport(socket, { ...first, event: 'progress' });
+        await gateway.onPlaybackReport(socket, { ...first, event: 'end' });
+        expect(gateway.recentPlaybackContext('room', true).activeId).toBe(
+            'newer',
+        );
+        expect(gateway.recentlyPlayedRevision('room')).toBe(revision);
     });
 
     it('ignores sockets that are not in the room channel', async () => {

@@ -58,6 +58,27 @@ export function getVideoId(preferPlayer = false): string | null {
     } catch { return watchUrlVideoId(); }
 }
 
+export function readTrackTimeline(video: HTMLVideoElement) {
+    const player = video.closest("#movie_player") as (Element & {
+        getCurrentTime?: () => number;
+        getDuration?: () => number;
+    }) | null;
+    try {
+        // The media element may span multiple tracks. Always take position and
+        // duration from the same timeline, or wait for track metadata.
+        let position = video.currentTime;
+        let duration = video.duration;
+        if (typeof player?.getCurrentTime === "function" && typeof player.getDuration === "function") {
+            position = player.getCurrentTime();
+            duration = player.getDuration();
+        }
+        if (Number.isFinite(position) && Number.isFinite(duration) && duration > 0) {
+            return { position: Math.max(0, Math.min(position, duration)), duration };
+        }
+    } catch { /* The player clock can be unavailable during transitions. */ }
+    return null;
+}
+
 export function getPlaybackState(): {
     song: string;
     artist: string;

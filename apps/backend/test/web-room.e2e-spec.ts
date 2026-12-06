@@ -129,6 +129,154 @@ suite('shared web room HTTP and observer contract', () => {
         await store.client.del(`ytparty:web-limit:entry:${digest}`);
     });
 
+    it('publishes qualified recent plays after a committed report and queues an exact offline replay', async () => {
+        if (!ENV.WEB_ROOMS.enabled) throw new Error('Web rooms disabled');
+        const origin = ENV.WEB_ROOMS.origin;
+        const ownerResponse = await route(
+            'rooms',
+            { name: 'Recent plays', nickname: 'Host' },
+            undefined,
+            origin,
+        );
+        expect(ownerResponse.status).toBe(201);
+        const owner = (await ownerResponse.json()) as {
+            roomId: string;
+            shareCode: string;
+            token: string;
+        };
+        const guestResponse = await route(
+            'rooms/join',
+            { shareCode: owner.shareCode, nickname: 'Guest' },
+            undefined,
+            origin,
+        );
+        expect(guestResponse.status).toBe(201);
+        const guest = (await guestResponse.json()) as { token: string };
+        const observer = io(`${base}/web-room`, {
+            auth: { token: guest.token },
+            autoConnect: false,
+            transports: ['websocket'],
+            extraHeaders: { Origin: origin },
+        });
+        const player = io(base, {
+            autoConnect: false,
+            transports: ['websocket'],
+        });
+        clients.push(observer, player);
+        try {
+            const initial = event(observer, 'room:state');
+            observer.connect();
+            await initial;
+            const joined = event(player, 'joined');
+            player
+                .connect()
+                .emit('join', {
+                    id: owner.roomId,
+                    fingerprint: 'recent-player',
+                    browser: 'Test',
+                });
+            await joined;
+
+            type State = {
+                recentlyPlayedRevision: number;
+                playerOnline: boolean;
+                nowPlaying: { videoId: string } | null;
+            };
+            const started = event<State>(
+                observer,
+                'room:state',
+                ({ nowPlaying }) => nowPlaying?.videoId === song.videoId,
+            );
+            const playbackId = randomUUID();
+            const report = {
+                roomId: owner.roomId,
+                playbackId,
+                videoId: song.videoId,
+                title: song.title,
+                artist: song.artistName,
+                startedAt: new Date().toISOString(),
+                source: 'manual',
+                listenedMs: 31_000,
+            };
+            player.emit('playback-report', { ...report, event: 'start' });
+            const firstState = await started;
+            const feed = () =>
+                route('room/recently-played', undefined, guest.token, origin);
+            expect(await (await feed()).json()).toMatchObject({ items: [] });
+
+            const ended = event<State>(
+                observer,
+                'room:state',
+                (state) =>
+                    state.recentlyPlayedRevision !==
+                        firstState.recentlyPlayedRevision && !state.nowPlaying,
+            );
+            player.emit('playback-report', {
+                ...report,
+                event: 'end',
+                endReason: 'skipped',
+            });
+            await ended;
+            expect(await (await feed()).json()).toMatchObject({
+                windowSeconds: 86400,
+                items: [
+                    {
+                        playbackId,
+                        videoId: song.videoId,
+                        title: song.title,
+                        artist: song.artistName,
+                        startedAt: report.startedAt,
+                    },
+                ],
+            });
+            const offline = event<State>(
+                observer,
+                'room:state',
+                (state) => !state.playerOnline,
+            );
+            player.disconnect();
+            await offline;
+
+            const replay = () =>
+                route(
+                    'room/recently-played/requests',
+                    { playbackId },
+                    guest.token,
+                    origin,
+                );
+            expect((await replay()).status).toBe(201);
+            expect((await replay()).status).toBe(409);
+            const prisma = app.get(PrismaService);
+            const requests = await prisma.songRequest.findMany({
+                where: { roomId: owner.roomId },
+            });
+            expect(requests).toHaveLength(1);
+            expect(requests[0]).toMatchObject({
+                videoId: song.videoId,
+                requesterId: expect.stringMatching(/^web:/),
+                source: 'queue',
+            });
+            expect(
+                (
+                    await route(
+                        'room/invite',
+                        { mode: 'rotate' },
+                        owner.token,
+                        origin,
+                    )
+                ).status,
+            ).toBe(201);
+            expect((await feed()).status).toBe(401);
+            expect((await replay()).status).toBe(401);
+        } finally {
+            observer.disconnect();
+            player.disconnect();
+            await app
+                .get(PrismaService)
+                .room.deleteMany({ where: { id: owner.roomId } });
+        }
+    });
+
     it('exchanges a Telegram host link once and rechecks admin access', async () => {
         const access = app.get(WebRoomAccessService);
         const playback = app.get(PlaybackService);

@@ -41,11 +41,11 @@ export interface PlaybackReport {
 }
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const PLAYBACK_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+export const PLAYBACK_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T/;
 const MAX_TEXT_LENGTH = 300;
 const MAX_DURATION_MS = 24 * 60 * 60 * 1000;
-const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+export const MAX_PLAYBACK_FUTURE_SKEW_MS = 5 * 60 * 1000;
 const MAX_REPORT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const clampText = (value: unknown): string =>
@@ -94,7 +94,7 @@ export function validatePlaybackReport(value: unknown): PlaybackReport | null {
     if (Number.isNaN(startedAt.getTime())) return null;
     const now = Date.now();
     if (
-        startedAt.getTime() > now + MAX_FUTURE_SKEW_MS ||
+        startedAt.getTime() > now + MAX_PLAYBACK_FUTURE_SKEW_MS ||
         startedAt.getTime() < now - MAX_REPORT_AGE_MS
     ) {
         return null;

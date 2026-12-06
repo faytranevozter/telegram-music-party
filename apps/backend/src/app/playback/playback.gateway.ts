@@ -42,7 +42,7 @@ export class PlaybackGateway implements OnGatewayDisconnect {
     ) {}
     @WebSocketServer() wss: Server;
 
-    /** Serializes join admission per room so concurrent joins can't both win. */
+    /** Serializes admission, departure and playback reports per room. */
     private readonly roomLocks = new Map<string, Promise<void>>();
 
     /**
@@ -59,13 +59,15 @@ export class PlaybackGateway implements OnGatewayDisconnect {
     private withRoomLock<T>(roomId: string, fn: () => Promise<T>): Promise<T> {
         const previous = this.roomLocks.get(roomId) ?? Promise.resolve();
         const run = previous.then(fn, fn);
-        this.roomLocks.set(
-            roomId,
-            run.then(
-                () => undefined,
-                () => undefined,
-            ),
+        const settled = run.then(
+            () => undefined,
+            () => undefined,
         );
+        this.roomLocks.set(roomId, settled);
+        void settled.then(() => {
+            if (this.roomLocks.get(roomId) === settled)
+                this.roomLocks.delete(roomId);
+        });
         return run;
     }
 
@@ -326,8 +328,44 @@ export class PlaybackGateway implements OnGatewayDisconnect {
     /** The `started` handling in flight per room, so `now-playing` can wait for its requester. */
     private readonly pendingStarts = new Map<string, Promise<void>>();
 
+    private readonly recentPlayRevisions = new Map<string, number>();
+    private readonly latestObservation = new Map<
+        string,
+        { id: string; startedAt: string; ended: boolean }
+    >();
+    private recentPlayRevision = 0;
+
+    recentlyPlayedRevision(roomId: string) {
+        return this.recentPlayRevisions.get(roomId) ?? 0;
+    }
+
+    private invalidateRecentPlays(roomId: string) {
+        this.recentPlayRevisions.set(roomId, ++this.recentPlayRevision);
+    }
+
+    recentPlaybackContext(roomId: string, online: boolean) {
+        const track = online ? this.webTracks.get(roomId) : undefined;
+        const state = online
+            ? this.playerStates.get(roomId)?.snapshot
+            : undefined;
+        const currentVideoId =
+            state?.state === 'standby'
+                ? null
+                : (state?.videoId ?? track?.videoId ?? null);
+        return {
+            activeId: track?.playbackId ?? null,
+            currentVideoId,
+            activeUnknown:
+                online &&
+                state?.state !== 'standby' &&
+                (!track || track.videoId !== currentVideoId),
+        };
+    }
+
     private clearTrack(roomId: string) {
         this.webTracks.delete(roomId);
+        this.latestObservation.delete(roomId);
+        this.recentPlayRevisions.delete(roomId);
         this.trackEpochs.delete(roomId);
         this.nowPlayingRequesters.delete(roomId);
     }
@@ -507,6 +545,8 @@ export class PlaybackGateway implements OnGatewayDisconnect {
                 snapshot: null,
             };
             this.playerStates.set(room.id, player);
+            this.clearTrack(room.id);
+            this.invalidateRecentPlays(room.id);
             if (this.playbackClocks.delete(room.id)) this.clockRevision++;
 
             // emit join with queue only to the joining socket
@@ -539,6 +579,29 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         @ConnectedSocket() socket: Socket,
         @MessageBody() data: { roomId: string; fingerprint: string },
     ) {
+        const session = this.getSession(socket);
+        if (
+            !data ||
+            !session ||
+            session.roomId !== data.roomId ||
+            session.fingerprint !== data.fingerprint
+        )
+            return;
+        return this.withRoomLock(data.roomId, () =>
+            this.leaveAdmittedPlayer(socket, data, session),
+        );
+    }
+
+    private async leaveAdmittedPlayer(
+        socket: Socket,
+        data: { roomId: string; fingerprint: string },
+        session: PlayerSession,
+    ) {
+        if (
+            this.getSession(socket) !== session ||
+            !socket.rooms.has(data.roomId)
+        )
+            return;
         console.log('Leaving', data);
 
         // get device
@@ -564,10 +627,11 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         await this.playbackService.removeDevice(data.roomId, data.fingerprint);
 
         // The player is gone; close what it was observing as interrupted.
-        await this.analyticsService.closeRoomSessions(
-            data.roomId,
-            'interrupted',
-        );
+        await this.analyticsService
+            .closeRoomSessions(data.roomId, 'interrupted')
+            .catch((error) =>
+                console.error('closing playback sessions failed', error),
+            );
 
         // actually leave the Socket.IO room so it stops receiving playback events
         void socket.leave(data.roomId);
@@ -583,6 +647,16 @@ export class PlaybackGateway implements OnGatewayDisconnect {
 
         const { roomId, fingerprint } = session;
         this.setSession(socket, null);
+        return this.withRoomLock(roomId, () =>
+            this.disconnectPlayer(socket, roomId, fingerprint),
+        );
+    }
+
+    private async disconnectPlayer(
+        socket: Socket,
+        roomId: string,
+        fingerprint: string,
+    ) {
         this.clearPlayerState(roomId, socket.id);
 
         const room = await this.playbackService.getRoom(roomId);
@@ -606,10 +680,14 @@ export class PlaybackGateway implements OnGatewayDisconnect {
 
         await this.playbackService.removeDevice(roomId, fingerprint);
         this.clearTrack(roomId);
-        this.roomChanged(roomId);
         // Playback cannot be confirmed while disconnected. A reconnect with the
         // same playback ID reopens an interrupted session.
-        await this.analyticsService.closeRoomSessions(roomId, 'interrupted');
+        await this.analyticsService
+            .closeRoomSessions(roomId, 'interrupted')
+            .catch((error) =>
+                console.error('closing playback sessions failed', error),
+            );
+        this.roomChanged(roomId);
         console.log(`${device.name} disconnected from ${roomId}`);
     }
 
@@ -729,9 +807,19 @@ export class PlaybackGateway implements OnGatewayDisconnect {
     ) {
         const report = validatePlaybackReport(data);
         if (!report) return;
-
         const session = this.getSession(socket);
         if (!session || session.roomId !== report.roomId) return;
+        await this.withRoomLock(report.roomId, () =>
+            this.persistPlaybackReport(socket, session, report),
+        );
+    }
+
+    private async persistPlaybackReport(
+        socket: Socket,
+        session: PlayerSession,
+        report: NonNullable<ReturnType<typeof validatePlaybackReport>>,
+    ) {
+        if (this.getSession(socket) !== session) return;
         if (!socket.rooms?.has(report.roomId)) return;
 
         const device = await this.playbackService.getRoomDevice(
@@ -745,26 +833,59 @@ export class PlaybackGateway implements OnGatewayDisconnect {
         )
             return;
 
+        let historyChanged: boolean | null;
+        try {
+            historyChanged = await this.analyticsService.recordPlayback(report);
+        } catch (error) {
+            console.error('playback-report failed', error);
+            return;
+        }
+        if (historyChanged === null) return;
+
         if (this.webChanges.size) {
             const current = this.webTracks.get(report.roomId);
-            if (report.event !== 'end') {
+            const latest = this.latestObservation.get(report.roomId);
+            const same = latest?.id === report.playbackId;
+            const newest =
+                !latest ||
+                report.startedAt > latest.startedAt ||
+                (report.startedAt === latest.startedAt &&
+                    (same || report.event === 'start'));
+            if (newest && report.event !== 'end' && (!same || !latest.ended)) {
+                this.latestObservation.set(report.roomId, {
+                    id: report.playbackId,
+                    startedAt: report.startedAt,
+                    ended: false,
+                });
                 this.webTracks.set(report.roomId, {
                     playbackId: report.playbackId,
                     videoId: report.videoId,
-                    title: report.title,
-                    artist: report.artist,
+                    title: report.title || (same ? (current?.title ?? '') : ''),
+                    artist:
+                        report.artist || (same ? (current?.artist ?? '') : ''),
                 });
-            } else if (current?.playbackId === report.playbackId) {
+            } else if (newest && report.event === 'end') {
+                // Interrupted pagehide may be followed by a same-instance resume.
+                this.latestObservation.set(report.roomId, {
+                    id: report.playbackId,
+                    startedAt: report.startedAt,
+                    ended:
+                        (same && latest.ended) ||
+                        report.endReason !== 'interrupted',
+                });
                 this.webTracks.delete(report.roomId);
             }
-            this.roomChanged(report.roomId);
-        }
-
-        try {
-            await this.analyticsService.recordPlayback(report);
-        } catch (error) {
-            // Analytics must never break playback or the socket session.
-            console.error('playback-report failed', error);
+            const next = this.webTracks.get(report.roomId);
+            const activeChanged = current?.playbackId !== next?.playbackId;
+            if (historyChanged || activeChanged)
+                this.invalidateRecentPlays(report.roomId);
+            if (
+                historyChanged ||
+                activeChanged ||
+                current?.title !== next?.title ||
+                current?.artist !== next?.artist
+            )
+                this.roomChanged(report.roomId);
         }
     }
 
@@ -787,8 +908,15 @@ export class PlaybackGateway implements OnGatewayDisconnect {
 
         const previous = current.snapshot;
         current.snapshot = next;
-        if (
+        const historyContextChanged =
             !previous ||
+            previous.videoId !== next.videoId ||
+            (previous.state === 'standby') !== (next.state === 'standby');
+        if (historyContextChanged) {
+            this.invalidateRecentPlays(next.roomId);
+        }
+        if (
+            historyContextChanged ||
             previous.state !== next.state ||
             previous.volume !== next.volume ||
             previous.muted !== next.muted ||

@@ -119,6 +119,7 @@ describe('web room settings', () => {
             {} as PlaybackGateway,
             {} as QueueRequestService,
             {} as VoteService,
+            null!,
         );
         const access = {
             authenticate: jest.fn((token: string) => {

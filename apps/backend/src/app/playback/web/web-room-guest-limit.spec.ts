@@ -16,6 +16,7 @@ function setup(chatId: string | null, feature: object) {
         { currentPlayerState: jest.fn().mockReturnValue(null) } as never,
         { request } as never,
         null!,
+        null!,
     );
     return { service, request };
 }

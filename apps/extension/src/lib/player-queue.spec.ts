@@ -186,6 +186,15 @@ describe("player queue", () => {
         await expect(waitForQueueItem("refused", 200, read)).resolves.toBe("missing");
     });
 
+    it("does not treat a past instance or an automix preview as a successful replay insertion", async () => {
+        const read = () => ({ available: true, items: [
+            { id: "0:wanted", url: "wanted", title: "", artist: "", current: false },
+            { id: "1:current", url: "current", title: "", artist: "", current: true },
+            { id: "automix:2:wanted", url: "wanted", title: "", artist: "", current: false },
+        ] });
+        await expect(waitForQueueItem("wanted", 0, read)).resolves.toBe("missing");
+    });
+
     it("stays undecided when the queue store is unreadable", async () => {
         const read = () => ({ available: false, items: [] });
 

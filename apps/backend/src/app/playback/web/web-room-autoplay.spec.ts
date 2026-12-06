@@ -24,6 +24,7 @@ function setup(result: PlayerQueueResult) {
         player as never,
         null!,
         null!,
+        null!,
     );
     return { service, player };
 }

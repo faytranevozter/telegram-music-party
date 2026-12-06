@@ -97,6 +97,28 @@ describe("watchPlayerState", () => {
         expect(reportClock).toHaveBeenLastCalledWith(expect.objectContaining({ generation: 2, positionMs: 0 }));
     });
 
+    it("uses the song timeline instead of the underlying stream timeline", () => {
+        const video = mountVideo();
+        const player = video.closest("#movie_player")!;
+        video.currentTime = 786;
+        Object.defineProperty(video, "duration", { value: 826.595 });
+        let duration = 270;
+        Object.assign(player, {
+            getVideoData: () => ({ video_id: "abcdefghijk" }),
+            getCurrentTime: () => 229.5,
+            getDuration: () => duration,
+        });
+        const reportClock = vi.fn();
+        const watcher = watchPlayerState(vi.fn(), reportClock);
+        watchers.push(watcher);
+        watcher.enableClock(true);
+        expect(reportClock).toHaveBeenLastCalledWith(expect.objectContaining({ positionMs: 229500, durationMs: 270000 }));
+
+        duration = 0;
+        emit(video, "loadedmetadata");
+        expect(reportClock).toHaveBeenLastCalledWith(null);
+    });
+
     it("detects a same-URL radio queue and clears it for autoplay with added requests", () => {
         vi.useFakeTimers();
         mountVideo();

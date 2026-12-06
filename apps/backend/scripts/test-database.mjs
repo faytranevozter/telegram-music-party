@@ -105,6 +105,27 @@ try {
     const overview = await analytics.getRoomOverview(roomId, 'all');
     assert.equal(overview.completed, 1);
     assert.equal(overview.listenedMs, 60_000);
+
+    const asOf = new Date();
+    const recentAt = new Date(asOf.getTime() - 60_000);
+    const videoId = 'dQw4w9WgXcQ';
+    const insertPlay = (id, fields = {}) => prisma.playbackSession.create({ data: {
+        id, roomId, videoId, startedAt: recentAt, qualified: true, status: 'closed', ...fields,
+    } });
+    const repeatIds = Array.from({ length: 12 }, () => randomUUID()).sort().reverse();
+    for (const id of repeatIds) await insertPlay(id);
+    const activeId = randomUUID();
+    await insertPlay(activeId, { startedAt: asOf, status: 'open' });
+    await insertPlay(randomUUID(), { startedAt: asOf, qualified: false });
+    await insertPlay(randomUUID(), { startedAt: asOf, roomId: topicRoomId });
+    await insertPlay(randomUUID(), { startedAt: new Date(asOf.getTime() - 86_400_000) });
+    for (let i = 0; i < 21; i++) await insertPlay(randomUUID(), { startedAt: asOf, videoId: 'invalid' });
+    const recent = await analytics.listQualifiedRecentPlays(roomId, activeId, false, asOf);
+    assert.deepEqual(recent.map(({ id }) => id), repeatIds.slice(0, 10));
+    assert.ok(recent.every((item) => item.videoId === videoId));
+    const unknown = await analytics.listQualifiedRecentPlays(roomId, null, true, asOf);
+    assert.deepEqual(unknown.map(({ id }) => id), repeatIds.slice(0, 10));
+
     await prisma.$disconnect();
     await prisma.$connect();
     assert.equal((await playback.getRoom(roomId)).name, 'Integration test');

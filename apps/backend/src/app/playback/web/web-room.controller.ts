@@ -12,6 +12,7 @@ import {
     UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { PLAYBACK_ID_PATTERN } from 'src/types/analytics.type';
 import { ENV } from 'src/config/env';
 import { parseSearchLocation, SEARCH_LOCATIONS } from 'src/config/yt-music';
 import { WebRoomAccessService } from './web-room-access.service';
@@ -133,6 +134,34 @@ export class WebRoomController {
         const preview = await this.rooms.autoplay(room.id);
         await this.authenticate(header);
         return preview;
+    }
+
+    @Get('room/recently-played')
+    @Header('Cache-Control', 'no-store')
+    async recentlyPlayed(@Headers('authorization') header: string | undefined) {
+        const { room, actor } = await this.authenticate(header);
+        await this.limits.require('recently-played', actor.userRef, 20);
+        const result = await this.rooms.recentlyPlayed(room.id);
+        await this.authenticate(header);
+        return result;
+    }
+
+    @Post('room/recently-played/requests')
+    @Header('Cache-Control', 'no-store')
+    async requestRecentPlay(
+        @Headers('authorization') header: string | undefined,
+        @Body() value: unknown,
+    ) {
+        const { room, actor } = await this.authenticated(header, 'mutation');
+        const { playbackId } = fields(value, ['playbackId']);
+        if (
+            typeof playbackId !== 'string' ||
+            !PLAYBACK_ID_PATTERN.test(playbackId)
+        )
+            throw new BadRequestException();
+        return this.rooms.requestRecentPlay(room.id, actor, playbackId, () =>
+            this.authenticate(header),
+        );
     }
 
     @Get('room/lyrics')

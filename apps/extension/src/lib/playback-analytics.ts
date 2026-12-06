@@ -1,5 +1,6 @@
 import type { Socket } from "socket.io-client";
-import { getPlaybackState, getVideoId } from "./playback";
+import { getPlaybackState, getVideoId, readTrackTimeline } from "./playback";
+import { isAdPlaying } from "./player-state";
 
 /**
  * Playback analytics reported to the party backend. Reports originate from the
@@ -202,6 +203,7 @@ export function startPlaybackAnalytics(
     const startSession = (
         videoId: string,
         playback: ReturnType<typeof getPlaybackState>,
+        durationMs: number | null,
     ) => {
         const requestId = getRequestId(videoId);
         const now = Date.now();
@@ -213,10 +215,7 @@ export function startPlaybackAnalytics(
             source: resolveSource(requestId),
             title: (playback.song || "").trim(),
             artist: (playback.artist || "").trim(),
-            durationMs:
-                playback.el && Number.isFinite(playback.el.duration)
-                    ? playback.el.duration * 1000
-                    : null,
+            durationMs,
             maxPositionMs: 0,
             lastReportAt: now,
             tracker: new PlaybackTimeTracker(),
@@ -232,20 +231,6 @@ export function startPlaybackAnalytics(
         const artist = (playback.artist || "").trim();
         if (title) session.title = title;
         if (artist) session.artist = artist;
-        if (
-            playback.el &&
-            Number.isFinite(playback.el.duration) &&
-            playback.el.duration > 0
-        ) {
-            session.durationMs = playback.el.duration * 1000;
-        }
-        if (!session.requestId) {
-            const requestId = getRequestId(session.videoId);
-            if (requestId) {
-                session.requestId = requestId;
-                session.source = "requested";
-            }
-        }
     };
 
     const bindVideoEvents = () => {
@@ -256,7 +241,7 @@ export function startPlaybackAnalytics(
             session?.tracker.seek();
         });
         video.addEventListener("ended", () => {
-            if (session) endSession("completed");
+            if (session && !isAdPlaying()) endSession("completed");
         });
     };
 
@@ -270,16 +255,21 @@ export function startPlaybackAnalytics(
     const tick = () => {
         if (stopped) return;
         bindVideoEvents();
+        if (isAdPlaying()) {
+            session?.tracker.seek();
+            return;
+        }
 
         const playback = getPlaybackState();
-        const videoId = getVideoId();
-        const video = playback.el;
+        const videoId = getVideoId(true);
 
         if (!videoId || playback.state === "standby") {
             if (session) endSession("interrupted");
             return;
         }
 
+        const timeline = playback.el ? readTrackTimeline(playback.el) : null;
+        const durationMs = timeline ? timeline.duration * 1000 : null;
         if (!session || session.videoId !== videoId) {
             if (session) {
                 endSession(
@@ -291,7 +281,7 @@ export function startPlaybackAnalytics(
             // A session starts only once the player confirms playback. A
             // restored but paused tab waits for the first play.
             if (playback.state !== "playing") return;
-            startSession(videoId, playback);
+            startSession(videoId, playback, durationMs);
         }
 
         if (!session) return;
@@ -299,6 +289,7 @@ export function startPlaybackAnalytics(
         // The session variable is re-read after startSession for TS narrowing.
         const active: ActiveSession = session;
         refreshMetadata(playback);
+        if (durationMs !== null) active.durationMs = durationMs;
 
         const now = Date.now();
         const paused = playback.state !== "playing";
@@ -307,23 +298,22 @@ export function startPlaybackAnalytics(
         // seek within the same playback: end the old session and start a new
         // playback ID so repeated plays are counted separately.
         if (
-            video &&
-            Number.isFinite(video.currentTime) &&
+            timeline &&
             active.maxPositionMs >= 30_000 &&
-            video.currentTime * 1000 <= 5_000
+            timeline.position * 1000 <= 5_000
         ) {
             endSession("skipped");
-            startSession(videoId, playback);
+            startSession(videoId, playback, durationMs);
             return;
         }
 
-        if (video && Number.isFinite(video.currentTime)) {
-            active.tracker.observe(video.currentTime, paused, now);
+        if (timeline) {
+            active.tracker.observe(timeline.position, paused, now);
             active.maxPositionMs = Math.max(
                 active.maxPositionMs,
-                video.currentTime * 1000,
+                timeline.position * 1000,
             );
-        }
+        } else active.tracker.seek();
 
         if (now - active.lastReportAt >= CHECKPOINT_MS) {
             // Checkpoints continue while paused so the server knows the tab is

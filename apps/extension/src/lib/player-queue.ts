@@ -260,7 +260,7 @@ export async function waitForQueueItem(
     const contains = () => {
         const snapshot = read();
         readable ||= snapshot.available;
-        return snapshot.items.some((item) => item.url === videoId);
+        return upcomingVideoIds(snapshot.items).has(videoId);
     };
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
