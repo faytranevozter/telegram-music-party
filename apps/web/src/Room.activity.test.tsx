@@ -37,7 +37,7 @@ function fixture() {
 }
 
 function click(label: string) {
-    const button = [...container.querySelectorAll('button')].find((node) => (node.getAttribute('aria-label') ?? node.textContent) === label);
+    const button = [...container.querySelectorAll('button')].find((node) => (node.getAttribute('aria-label') ?? node.querySelector('.sr-only')?.textContent ?? node.textContent) === label);
     expect(button, label).toBeDefined();
     return act(async () => button!.click());
 }

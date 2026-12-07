@@ -254,12 +254,16 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
             {!live && !error && <div className="flex flex-wrap items-center gap-2 text-sm"><span role="status">Live updates disconnected</span><button className="btn btn-outline btn-sm" onClick={refresh}>Reconnect live updates</button></div>}
             <RoomPanelTabs panel={panel} count={state.queue.length} onChange={setPanel} />
             <div className="room-columns">
-                <section className={`card border border-base-300 bg-base-100 ${panel !== 'search' ? 'hidden md:flex' : ''}`} aria-labelledby="search-title"><div className="card-body gap-4 p-4 sm:p-6"><h2 id="search-title" ref={searchHeading} tabIndex={-1}>Find a song</h2>
+                <div className={`gap-4 ${panel === 'search' ? 'grid' : 'hidden md:grid'}`}>
+                <section className="card card-border bg-base-100" aria-labelledby="search-title"><div className="card-body gap-4 p-4 sm:p-6">
+                    <header>
+                        <h2 id="search-title" ref={searchHeading} tabIndex={-1}>Find a song</h2>
+                        <p className="text-xs text-base-content/70">Search by song or artist to add to the queue</p>
+                    </header>
                     <SongSearchForm query={query} searching={searching} onChange={(value) => { resetSearch(); setQuery(value); }} onSearch={search}>
                         {state.capabilities.videoSearch && <select aria-label="Search type" className="select join-item w-auto shrink-0" value={type} onChange={(event) => { resetSearch(); setType(event.target.value === 'video' ? 'video' : 'song'); }}><option value="song">Songs</option><option value="video">Videos</option></select>}
                     </SongSearchForm>
                     {results?.length === 0 && <p>No results. Try a different song or artist.</p>}
-                    {results === null && !searching && <p className="text-sm text-base-content/70">Search for a song or artist to add something to the room.</p>}
                     {searching ? <SearchResultsSkeleton /> : <ul id={searchResultsId} className="list -mx-2" aria-label="Search results">{(showAllResults ? results : results?.slice(0, searchPreviewLimit))?.map((song) => {
                         const duration = formatTrackDuration(song.durationSeconds);
                         const queued = state.queue.some((track) => track.videoId === song.videoId);
@@ -270,11 +274,12 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                         </HistoryDisclosure>
                     </div>}
                     {state.capabilities.playNext && state.capabilities.playNextRemaining !== null && <p>Play Next uses left today: {state.capabilities.playNextRemaining}</p>}
+                </div></section>
                     <MyActivityPanel videoSearch={videoSearch} onSearchAgain={searchAgain} requestActions={(item) => item.videoId
                         ? <QueueActions replay title={item.title} queued={state.queue.some((track) => track.videoId === item.videoId)} busy={busy || !!inMix}
                             playNext={state.capabilities.playNext} remaining={state.capabilities.playNextRemaining} onAdd={(position) => requestAgain(item, position)} />
                         : <span className="text-xs text-base-content/70">Search for this track to request it again.</span>} />
-                </div></section>
+                </div>
                 <div className={`gap-4 ${panel === 'queue' ? 'grid' : 'hidden md:grid'}`}>
                     <UpNextPanel hiddenOnMobile={false} tracks={state.queue.map((track, index) => ({ key: `${track.videoId}:${index}`, videoId: track.videoId, ...queueTrackDisplay(track.title), requesterLabel: track.requesterLabel }))}
                         autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => setShowAutoplay(event.target.checked)} /> Show autoplay</label>}

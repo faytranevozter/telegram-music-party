@@ -13,15 +13,25 @@ export function MyActivityPanel({ videoSearch, onSearchAgain, requestActions }: 
     requestActions: (request: SavedRequest) => ReactNode;
 }) {
     const content = useId();
+    const heading = useId();
     const [expanded, setExpanded] = useState(false);
     const [view, setView] = useState<'requests' | 'searches'>('requests');
     const requests = useBrowserHistory(browserRequests);
     const searches = useBrowserHistory(browserSearches);
 
-    return <section className="border-t border-base-300 pt-2" aria-label="My activity">
-        <HistoryDisclosure expanded={expanded} controls={content} onToggle={() => setExpanded(!expanded)}>My activity</HistoryDisclosure>
+    return <section className="card card-border bg-base-100" aria-labelledby={heading}>
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-4 sm:px-6">
+            <div>
+                <h2 id={heading} className="card-title">My activity</h2>
+                <p className="text-xs text-base-content/70">Recent requests and searches in this browser</p>
+            </div>
+            <HistoryDisclosure expanded={expanded} controls={content} onToggle={() => setExpanded(!expanded)}>
+                <span className="sr-only">My activity</span>
+                <span aria-hidden="true">{expanded ? 'Hide' : 'Show'}</span>
+            </HistoryDisclosure>
+        </header>
         <div id={content} hidden={!expanded}>
-            {expanded && <div className="grid gap-2 pt-2">
+            {expanded && <div className="card-body gap-2 p-4 pt-0 sm:px-6">
                 <div className="flex flex-wrap gap-1" role="group" aria-label="Activity view">
                     <button type="button" className={`btn btn-ghost btn-sm ${view === 'requests' ? 'btn-active' : ''}`} aria-pressed={view === 'requests'} onClick={() => setView('requests')}>Requests</button>
                     <button type="button" className={`btn btn-ghost btn-sm ${view === 'searches' ? 'btn-active' : ''}`} aria-pressed={view === 'searches'} onClick={() => setView('searches')}>Searches</button>

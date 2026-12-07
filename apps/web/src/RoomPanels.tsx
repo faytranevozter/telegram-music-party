@@ -126,7 +126,13 @@ export function UpNextPanel({ tracks, hiddenOnMobile, autoplayToggle, autoplayPr
 }) {
     return <section className={`card border border-base-300 bg-base-100 ${hiddenOnMobile ? 'hidden md:flex' : ''}`} aria-label="Up next">
         <div className="card-body gap-4 p-4 sm:p-6">
-            <div className="flex items-center justify-between gap-2"><h2>Up next</h2><span className="badge badge-outline">{tracks.length} {tracks.length === 1 ? 'song' : 'songs'}</span></div>
+            <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div>
+                    <h2>Up next</h2>
+                    <p className="text-xs text-base-content/70">Songs queued for this room</p>
+                </div>
+                <span className="badge badge-outline">{tracks.length} {tracks.length === 1 ? 'song' : 'songs'}</span>
+            </header>
             {autoplayToggle}
             {tracks.length ? <QueueTrackList tracks={tracks} label="Playback order" markNext /> : <p className="text-sm text-base-content/70">No songs queued. Add one from search.</p>}
             {autoplayPreview}
