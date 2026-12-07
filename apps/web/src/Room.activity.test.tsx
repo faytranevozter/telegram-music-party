@@ -120,6 +120,22 @@ it('records only successful Queue, Play Next and Requeue actions locally', async
     expect(browserRequests.read()).toEqual([]);
 });
 
+it('shows five search results by default and resets the expanded list on a new search', async () => {
+    const { api, render } = fixture();
+    api.search.mockResolvedValue(Array.from({ length: 8 }, (_, index) => ({ ...track, selectionId: `selection-${index}` })));
+    const visibleResults = () => container.querySelectorAll('[aria-label="Search results"] > li').length;
+    await render();
+    await enterQuery('First search');
+    expect(visibleResults()).toBe(5);
+    await click('Show 3 more results');
+    expect(visibleResults()).toBe(8);
+    await click('Show fewer results');
+    expect(visibleResults()).toBe(5);
+    await click('Show 3 more results');
+    await enterQuery('Second search');
+    expect(visibleResults()).toBe(5);
+});
+
 it('stores deliberate no-result searches, restores on remount, and requires explicit song fallback', async () => {
     const { api, render, onLeave } = fixture();
     await render();

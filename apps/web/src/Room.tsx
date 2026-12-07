@@ -16,11 +16,13 @@ import { LyricsPanel } from './LyricsPanel';
 import { PlaybackProgress } from './PlaybackProgress';
 import { RecentlyPlayedPanel } from './RecentlyPlayedPanel';
 import { MyActivityPanel } from './MyActivityPanel';
+import { HistoryDisclosure } from './HistoryDisclosure';
 import { validSearchQuery } from './search-history';
 import { browserRequests, browserSearches, type SavedRequest } from './browser-activity';
 
 const playbackActions = Object.keys(controlLabels) as Control[];
 const desktopQuery = '(min-width: 48rem)';
+const searchPreviewLimit = 5;
 function watchDesktop(onChange: () => void) {
     const media = window.matchMedia?.(desktopQuery);
     media?.addEventListener('change', onChange);
@@ -44,6 +46,8 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
     const [query, setQuery] = useState('');
     const [type, setType] = useState<'song' | 'video'>('song');
     const [results, setResults] = useState<Selection[] | null>(null);
+    const [showAllResults, setShowAllResults] = useState(false);
+    const searchResultsId = useId();
     const [selectionSearch, setSelectionSearch] = useState<SelectionSearch | null>(null);
     const [searching, setSearching] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -64,7 +68,12 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
     const mounted = useRef(true);
     const inMix = state?.playerOnline && state.playerState?.mix === true;
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; pending.current?.abort(); pendingSelection.current?.abort(); }; }, []);
-    function resetSearch() { pending.current?.abort(); setSearching(false); setResults(null); }
+    function resetSearch() {
+        pending.current?.abort();
+        setSearching(false);
+        setResults(null);
+        setShowAllResults(false);
+    }
     const videoSearch = state?.capabilities.videoSearch === true;
     async function runSearch(selection: SelectionSearch) {
         if (!validSearchQuery(selection.query)) {
@@ -251,10 +260,15 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                     </SongSearchForm>
                     {results?.length === 0 && <p>No results. Try a different song or artist.</p>}
                     {results === null && !searching && <p className="text-sm text-base-content/70">Search for a song or artist to add something to the room.</p>}
-                    {searching ? <SearchResultsSkeleton /> : <ul className="list -mx-2" aria-label="Search results">{results?.map((song) => {
+                    {searching ? <SearchResultsSkeleton /> : <ul id={searchResultsId} className="list -mx-2" aria-label="Search results">{(showAllResults ? results : results?.slice(0, searchPreviewLimit))?.map((song) => {
                         const duration = formatTrackDuration(song.durationSeconds);
                         const queued = state.queue.some((track) => track.videoId === song.videoId);
                         return <SearchTrackRow key={song.selectionId} cover={<TrackCover videoId={song.videoId} thumbnailUrl={song.thumbnailUrl} />} title={song.title} detail={`${song.artistName ?? song.channelName ?? 'Unknown artist'}${duration ? ` · ${duration}` : ''}`} actions={<QueueActions title={song.title} queued={queued} busy={busy || !!inMix} playNext={state.capabilities.playNext} remaining={state.capabilities.playNextRemaining} onAdd={(position) => addTrack(song, position)} />} />; })}</ul>}
+                    {results && results.length > searchPreviewLimit && <div>
+                        <HistoryDisclosure expanded={showAllResults} controls={searchResultsId} onToggle={() => setShowAllResults(!showAllResults)}>
+                            {showAllResults ? 'Show fewer results' : `Show ${results.length - searchPreviewLimit} more results`}
+                        </HistoryDisclosure>
+                    </div>}
                     {state.capabilities.playNext && state.capabilities.playNextRemaining !== null && <p>Play Next uses left today: {state.capabilities.playNextRemaining}</p>}
                     <MyActivityPanel videoSearch={videoSearch} onSearchAgain={searchAgain} requestActions={(item) => item.videoId
                         ? <QueueActions replay title={item.title} queued={state.queue.some((track) => track.videoId === item.videoId)} busy={busy || !!inMix}
