@@ -276,9 +276,9 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                         : <span className="text-xs text-base-content/70">Search for this track to request it again.</span>} />
                 </div></section>
                 <div className={`gap-4 ${panel === 'queue' ? 'grid' : 'hidden md:grid'}`}>
-                    <UpNextPanel hiddenOnMobile={false} tracks={state.queue.map((track, index) => ({ key: `${track.videoId}:${index}`, ...queueTrackDisplay(track.title), requesterLabel: track.requesterLabel }))}
+                    <UpNextPanel hiddenOnMobile={false} tracks={state.queue.map((track, index) => ({ key: `${track.videoId}:${index}`, videoId: track.videoId, ...queueTrackDisplay(track.title), requesterLabel: track.requesterLabel }))}
                         autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => setShowAutoplay(event.target.checked)} /> Show autoplay</label>}
-                        autoplayPreview={showAutoplay && (desktop || panel === 'queue') && <AutoplayPreview api={api} token={token} online={state.playerOnline} requestedCount={state.queue.length} onRevoked={onRevoked} />} />
+                        autoplayPreview={showAutoplay && (desktop || panel === 'queue') && <AutoplayPreview api={api} token={token} online={state.playerOnline} onRevoked={onRevoked} />} />
                     {state.recentlyPlayedRevision !== undefined && <RecentlyPlayedPanel key={token} api={api} token={token} state={state} live={live} busy={busy} act={act} refreshRoom={refresh} onRevoked={onRevoked} onRequested={onRequested} />}
                 </div>
             </div>

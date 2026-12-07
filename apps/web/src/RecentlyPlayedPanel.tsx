@@ -3,6 +3,7 @@ import { ApiError, type RecentPlay, type RoomState, type WebApi } from './api';
 import { QueueButton } from './QueueActions';
 import { useRecentlyPlayed } from './use-recently-played';
 import { HistoryDisclosure } from './HistoryDisclosure';
+import { TrackCover } from './TrackCover';
 
 const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
 
@@ -52,7 +53,8 @@ export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refres
                         const minutes = Math.floor((serverNow - Date.parse(item.startedAt)) / 60_000);
                         const ago = minutes < 1 ? 'Just now' : minutes < 60 ? relativeTime.format(-minutes, 'minute') : relativeTime.format(-Math.floor(minutes / 60), 'hour');
                         const disabledLabel = current ? 'Currently playing' : pending === item.videoId ? 'Queueing…' : undefined;
-                        return <li key={item.playbackId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2">
+                        return <li key={item.playbackId} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+                            <TrackCover videoId={item.videoId} />
                             <div className="min-w-0">
                                 <div className="break-words font-medium">{item.title}</div>
                                 <div className="flex flex-wrap items-baseline gap-x-3 text-xs text-base-content/70">
@@ -60,22 +62,24 @@ export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refres
                                     <time dateTime={item.startedAt} title={new Date(item.startedAt).toLocaleString()} aria-label={new Date(item.startedAt).toLocaleString()}>{ago}</time>
                                 </div>
                             </div>
-                            <QueueButton title={item.title} queued={queued} busy={busy || !!pending || !!inMix} replay disabledLabel={disabledLabel} onAdd={() => {
-                                void act(async () => {
-                                    setPending(item.videoId);
-                                    try {
-                                        await api.queueRecentPlay(token, item.playbackId);
-                                        onRequested?.(item, 'end');
-                                        return state.playerOnline ? 'Added to the shared queue.' : 'Added to the shared queue. Waiting for the host’s player.';
-                                    } catch (cause) {
-                                        if (cause instanceof ApiError && cause.status === 'recent-play-not-found') refresh();
-                                        else if (!(cause instanceof ApiError) || cause.http === 409) refreshRoom();
-                                        throw cause;
-                                    } finally {
-                                        setPending(undefined);
-                                    }
-                                }, 'Could not confirm the request. Check Up Next before trying again.');
-                            }} />
+                            <div className="col-start-2 sm:col-start-3">
+                                <QueueButton title={item.title} queued={queued} busy={busy || !!pending || !!inMix} replay disabledLabel={disabledLabel} onAdd={() => {
+                                    void act(async () => {
+                                        setPending(item.videoId);
+                                        try {
+                                            await api.queueRecentPlay(token, item.playbackId);
+                                            onRequested?.(item, 'end');
+                                            return state.playerOnline ? 'Added to the shared queue.' : 'Added to the shared queue. Waiting for the host’s player.';
+                                        } catch (cause) {
+                                            if (cause instanceof ApiError && cause.status === 'recent-play-not-found') refresh();
+                                            else if (!(cause instanceof ApiError) || cause.http === 409) refreshRoom();
+                                            throw cause;
+                                        } finally {
+                                            setPending(undefined);
+                                        }
+                                    }, 'Could not confirm the request. Check Up Next before trying again.');
+                                }} />
+                            </div>
                         </li>;
                     })}
                 </ul>

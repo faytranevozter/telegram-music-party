@@ -29,6 +29,9 @@ it('keeps repeat rows, uses the search queue button, and blocks queueing during 
         expect(container.textContent).toContain('Loading recent plays');
         await act(() => vi.advanceTimersByTimeAsync(150));
         expect(container.querySelectorAll('li')).toHaveLength(3);
+        const covers = [...container.querySelectorAll('li img')];
+        expect(covers).toHaveLength(3);
+        expect(covers[0].getAttribute('src')).toBe(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
         expect(container.querySelector('a')).toBeNull();
         expect(container.querySelector('button[aria-label="Requeue Song"]')?.className).toBe('btn btn-primary btn-soft btn-sm');
         const disclosure = container.querySelector<HTMLButtonElement>('header button[aria-expanded]');
