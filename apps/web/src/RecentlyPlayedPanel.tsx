@@ -1,11 +1,12 @@
 import { useId, useState } from 'react';
-import { ApiError, type RoomState, type WebApi } from './api';
+import { ApiError, type RecentPlay, type RoomState, type WebApi } from './api';
 import { QueueButton } from './QueueActions';
 import { useRecentlyPlayed } from './use-recently-played';
+import { HistoryDisclosure } from './HistoryDisclosure';
 
 const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
 
-export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refreshRoom, onRevoked }: {
+export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refreshRoom, onRevoked, onRequested }: {
     api: WebApi;
     token: string;
     state: RoomState;
@@ -13,6 +14,7 @@ export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refres
     busy: boolean;
     act: (action: () => Promise<string>, fallback?: string) => Promise<void>;
     refreshRoom: () => void;
+    onRequested?: (track: RecentPlay, position: 'end') => void;
     onRevoked: () => void;
 }) {
     const { items, serverNow, loading, error, refresh } = useRecentlyPlayed(api, token, state.recentlyPlayedRevision ?? 0, live, onRevoked);
@@ -29,11 +31,10 @@ export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refres
                     <h2 id={heading} className="card-title">Recently Played</h2>
                     <p className="text-xs text-base-content/70">Last 24 hours</p>
                 </div>
-                {items.length > 3 && <button type="button" className="btn btn-ghost btn-sm gap-1.5" aria-expanded={expanded} aria-controls={list} onClick={() => setExpanded(!expanded)}>
+                {items.length > 3 && <HistoryDisclosure expanded={expanded} controls={list} onToggle={() => setExpanded(!expanded)}>
                     <span className="sr-only">{expanded ? 'Collapse recently played: ' : 'Expand recently played: '}</span>
                     {items.length} plays
-                    <svg aria-hidden="true" className={`size-4 ${expanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-                </button>}
+                </HistoryDisclosure>}
             </header>
             {loading && <p role="status" className="text-sm">Loading recent plays…</p>}
             {error && <div className="flex flex-wrap items-center gap-2">
@@ -64,6 +65,7 @@ export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refres
                                     setPending(item.videoId);
                                     try {
                                         await api.queueRecentPlay(token, item.playbackId);
+                                        onRequested?.(item, 'end');
                                         return state.playerOnline ? 'Added to the shared queue.' : 'Added to the shared queue. Waiting for the host’s player.';
                                     } catch (cause) {
                                         if (cause instanceof ApiError && cause.status === 'recent-play-not-found') refresh();

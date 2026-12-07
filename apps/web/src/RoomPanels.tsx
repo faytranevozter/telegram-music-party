@@ -69,7 +69,7 @@ export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', 
 export function SearchTrackRow({ cover, title, detail, actions }: {
     cover: ReactNode;
     title: string;
-    detail: string;
+    detail: ReactNode;
     actions: ReactNode;
 }) {
     return <li className="list-row grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">

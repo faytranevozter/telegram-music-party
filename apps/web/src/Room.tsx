@@ -9,12 +9,15 @@ import { coverSources, formatTrackDuration, queueTrackDisplay } from './track-ar
 import { controlLabels, PlayerBar } from './PlaybackControls';
 import { NowPlayingPanel, RoomPanelTabs, SearchResultsSkeleton, SearchTrackRow, SongSearchForm, UpNextPanel } from './RoomPanels';
 import { RoomFlash, RoomHeader, type FlashMessage } from './RoomChrome';
-import { queueSelection, type SelectionSearch } from './queue-selection';
+import { findSelection, queueSelection, type SelectionSearch } from './queue-selection';
 import { QueueActions } from './QueueActions';
 import { AutoplayPreview } from './AutoplayPreview';
 import { LyricsPanel } from './LyricsPanel';
 import { PlaybackProgress } from './PlaybackProgress';
 import { RecentlyPlayedPanel } from './RecentlyPlayedPanel';
+import { MyActivityPanel } from './MyActivityPanel';
+import { validSearchQuery } from './search-history';
+import { browserRequests, browserSearches, type SavedRequest } from './browser-activity';
 
 const playbackActions = Object.keys(controlLabels) as Control[];
 const desktopQuery = '(min-width: 48rem)';
@@ -27,8 +30,12 @@ const isDesktop = () => window.matchMedia?.(desktopQuery).matches ?? false;
 
 export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; token: string; onLeave: () => void; onRevoked: () => void}) {
     const closingRoom = useRef(false);
+    const pending = useRef<AbortController | undefined>(undefined);
+    const pendingSelection = useRef<AbortController | undefined>(undefined);
     const onRevoked = useCallback(() => {
-        if (!closingRoom.current) revoke();
+        if (closingRoom.current) return;
+        pending.current?.abort();
+        revoke();
     }, [revoke]);
     const { state, live, clock, error, refresh, refusedRequest, dismissRefusedRequest } = useRoom(api, token, onRevoked);
     const [showLyrics, setShowLyrics] = useState(false);
@@ -53,24 +60,52 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
     const [panel, setPanel] = useState<'search' | 'queue'>('search');
     const [showAutoplay, setShowAutoplay] = useState(false);
     const desktop = useSyncExternalStore(watchDesktop, isDesktop, () => false);
-    const pending = useRef<AbortController | undefined>(undefined);
-    const pendingSelection = useRef<AbortController | undefined>(undefined);
+    const searchHeading = useRef<HTMLHeadingElement>(null);
     const mounted = useRef(true);
     const inMix = state?.playerOnline && state.playerState?.mix === true;
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; pending.current?.abort(); pendingSelection.current?.abort(); }; }, []);
     function resetSearch() { pending.current?.abort(); setSearching(false); setResults(null); }
-    async function search(event: FormEvent) {
-        event.preventDefault();
+    const videoSearch = state?.capabilities.videoSearch === true;
+    async function runSearch(selection: SelectionSearch) {
+        if (!validSearchQuery(selection.query)) {
+            setFeedback({ text: 'Enter a search between 3 and 200 characters without control characters.', tone: 'error' });
+            return;
+        }
+        if (selection.type === 'video' && !videoSearch) {
+            setFeedback({ text: 'Video search is disabled in this room.', tone: 'error' });
+            return;
+        }
         resetSearch();
         const abort = new AbortController();
+        const searchedAt = Date.now();
+        const generation = browserSearches.generation();
         pending.current = abort; setSearching(true); setFeedback(null);
         try {
-            const selection: SelectionSearch = { query: query.trim(), type: state?.capabilities.videoSearch ? type : 'song' };
-            const found = await api.search(token, selection.query, selection.type, abort.signal);
-            if (!abort.signal.aborted) { setResults(found); setSelectionSearch(selection); }
+            const found = await api.search(token, selection.query.trim(), selection.type, abort.signal);
+            if (!abort.signal.aborted) {
+                if (generation === browserSearches.generation()) {
+                    browserSearches.record({ query: selection.query, type: selection.type, searchedAt });
+                }
+                setResults(found);
+                setSelectionSearch({ ...selection, query: selection.query.trim() });
+            }
         } catch (cause) {
-            if (!abort.signal.aborted) report(cause, 'Search is unavailable. Try again.');
+            if (abort.signal.aborted) return;
+            if (selection.type === 'video' && cause instanceof ApiError && cause.http === 403) {
+                setFeedback({ text: 'Video search is disabled in this room.', tone: 'error' });
+                refresh();
+            } else report(cause, 'Search is unavailable. Try again.');
         } finally { if (!abort.signal.aborted) setSearching(false); }
+    }
+    function search(event: FormEvent) {
+        event.preventDefault();
+        void runSearch({ query, type: videoSearch ? type : 'song' });
+    }
+    function searchAgain(selection: SelectionSearch) {
+        setQuery(selection.query);
+        setType(selection.type);
+        searchHeading.current?.focus();
+        void runSearch(selection);
     }
     function report(cause: unknown, fallback?: string) {
         if (cause instanceof ApiError && cause.http === 401) onRevoked();
@@ -83,14 +118,41 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
         catch (cause) { if (mounted.current) report(cause, fallback); }
         finally { if (mounted.current) setBusy(false); }
     }
-    function addTrack(song: Selection, position: 'end' | 'next') {
-        if (!selectionSearch || busy || inMix) return;
+    function onRequested({ title, artist, videoId, thumbnailUrl }: Pick<SavedRequest, 'title' | 'artist' | 'videoId' | 'thumbnailUrl'>, position: SavedRequest['position'], search?: SelectionSearch) {
+        browserRequests.record({ title, artist, videoId, thumbnailUrl, search, position, requestedAt: Date.now() });
+    }
+    function requestTrack(position: SavedRequest['position'], select: (signal: AbortSignal) => Promise<{ song: Selection; search: SelectionSearch }>) {
+        if (busy || inMix) return;
         const request = new AbortController();
         pendingSelection.current = request;
         void act(async () => {
-            await queueSelection(api, token, song, position, selectionSearch, request.signal);
+            const { song, search } = await select(request.signal);
+            request.signal.throwIfAborted();
+            await queueSelection(api, token, song, position, search, request.signal);
+            onRequested({ title: song.title, artist: song.artistName ?? song.channelName, videoId: song.videoId, thumbnailUrl: song.thumbnailUrl }, position, search);
             return position === 'next' ? 'Added to Play Next.' : 'Added to the shared queue.';
         }, 'Could not add this track. Try again.');
+    }
+    function addTrack(song: Selection, position: SavedRequest['position']) {
+        if (!selectionSearch) return;
+        requestTrack(position, async () => ({ song, search: selectionSearch }));
+    }
+    function requestAgain(item: SavedRequest, position: SavedRequest['position']) {
+        const { videoId } = item;
+        if (!videoId) return;
+        requestTrack(position, async (signal) => {
+            const query = [...[item.title, item.artist].filter(Boolean).join(' ').replace(/\p{Cc}/gu, ' ').trim()].slice(0, 200).join('');
+            const songs: SelectionSearch = { query: item.search?.query ?? query, type: 'song' };
+            const search = item.search && videoSearch ? item.search : songs;
+            const song = await findSelection(api, token, videoId, search, signal);
+            if (song) return { song, search };
+            if (!item.search && videoSearch) {
+                const videos = { ...songs, type: 'video' } as const;
+                const video = await findSelection(api, token, videoId, videos, signal);
+                if (video) return { song: video, search: videos };
+            }
+            throw new ApiError(404, 'track-unavailable');
+        });
     }
     const playerState = state?.playerOnline ? state.playerState : null;
     const trackClock = state?.playerOnline && clock?.track && clock.track.videoId === state.nowPlaying?.videoId ? clock : undefined;
@@ -123,6 +185,7 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                 }
             }
         }
+        pending.current?.abort();
         onLeave();
     }
     return <section className="room">
@@ -182,7 +245,7 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
             {!live && !error && <div className="flex flex-wrap items-center gap-2 text-sm"><span role="status">Live updates disconnected</span><button className="btn btn-outline btn-sm" onClick={refresh}>Reconnect live updates</button></div>}
             <RoomPanelTabs panel={panel} count={state.queue.length} onChange={setPanel} />
             <div className="room-columns">
-                <section className={`card border border-base-300 bg-base-100 ${panel !== 'search' ? 'hidden md:flex' : ''}`} aria-labelledby="search-title"><div className="card-body gap-4 p-4 sm:p-6"><h2 id="search-title">Find a song</h2>
+                <section className={`card border border-base-300 bg-base-100 ${panel !== 'search' ? 'hidden md:flex' : ''}`} aria-labelledby="search-title"><div className="card-body gap-4 p-4 sm:p-6"><h2 id="search-title" ref={searchHeading} tabIndex={-1}>Find a song</h2>
                     <SongSearchForm query={query} searching={searching} onChange={(value) => { resetSearch(); setQuery(value); }} onSearch={search}>
                         {state.capabilities.videoSearch && <select aria-label="Search type" className="select join-item w-auto shrink-0" value={type} onChange={(event) => { resetSearch(); setType(event.target.value === 'video' ? 'video' : 'song'); }}><option value="song">Songs</option><option value="video">Videos</option></select>}
                     </SongSearchForm>
@@ -193,12 +256,16 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                         const queued = state.queue.some((track) => track.videoId === song.videoId);
                         return <SearchTrackRow key={song.selectionId} cover={<TrackCover videoId={song.videoId} thumbnailUrl={song.thumbnailUrl} />} title={song.title} detail={`${song.artistName ?? song.channelName ?? 'Unknown artist'}${duration ? ` · ${duration}` : ''}`} actions={<QueueActions title={song.title} queued={queued} busy={busy || !!inMix} playNext={state.capabilities.playNext} remaining={state.capabilities.playNextRemaining} onAdd={(position) => addTrack(song, position)} />} />; })}</ul>}
                     {state.capabilities.playNext && state.capabilities.playNextRemaining !== null && <p>Play Next uses left today: {state.capabilities.playNextRemaining}</p>}
+                    <MyActivityPanel videoSearch={videoSearch} onSearchAgain={searchAgain} requestActions={(item) => item.videoId
+                        ? <QueueActions replay title={item.title} queued={state.queue.some((track) => track.videoId === item.videoId)} busy={busy || !!inMix}
+                            playNext={state.capabilities.playNext} remaining={state.capabilities.playNextRemaining} onAdd={(position) => requestAgain(item, position)} />
+                        : <span className="text-xs text-base-content/70">Search for this track to request it again.</span>} />
                 </div></section>
                 <div className={`gap-4 ${panel === 'queue' ? 'grid' : 'hidden md:grid'}`}>
                     <UpNextPanel hiddenOnMobile={false} tracks={state.queue.map((track, index) => ({ key: `${track.videoId}:${index}`, ...queueTrackDisplay(track.title), requesterLabel: track.requesterLabel }))}
                         autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => setShowAutoplay(event.target.checked)} /> Show autoplay</label>}
                         autoplayPreview={showAutoplay && (desktop || panel === 'queue') && <AutoplayPreview api={api} token={token} online={state.playerOnline} requestedCount={state.queue.length} onRevoked={onRevoked} />} />
-                    {state.recentlyPlayedRevision !== undefined && <RecentlyPlayedPanel key={token} api={api} token={token} state={state} live={live} busy={busy} act={act} refreshRoom={refresh} onRevoked={onRevoked} />}
+                    {state.recentlyPlayedRevision !== undefined && <RecentlyPlayedPanel key={token} api={api} token={token} state={state} live={live} busy={busy} act={act} refreshRoom={refresh} onRevoked={onRevoked} onRequested={onRequested} />}
                 </div>
             </div>
         </>}

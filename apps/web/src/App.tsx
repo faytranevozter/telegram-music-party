@@ -22,7 +22,7 @@ export function App({ origin }: { origin?: string }) {
     const invite = readInvite(hash);
     const hostEntry = hash.startsWith('#host=');
     const hostCode = /^#host=([A-Za-z0-9_-]{32})$/.exec(hash)?.[1];
-    const session = active?.hash === hash ? active.session : null;
+    const session = active?.hash === hash && active.session.origin === api?.origin ? active.session : null;
 
     useEffect(() => {
         const changed = () => {
@@ -115,7 +115,7 @@ export function App({ origin }: { origin?: string }) {
             <a href="https://ytparty.my.id/support" className="btn btn-ghost btn-sm">Help</a>
         </header>
         <main>
-            {api && session ? <Room key={session.token} api={api} token={session.token} onLeave={() => close(session.token)} onRevoked={() => close(session.token, true)} /> :
+            {api && session ? <Room key={`${session.origin} ${session.token}`} api={api} token={session.token} onLeave={() => close(session.token)} onRevoked={() => close(session.token, true)} /> :
                 <div className={`room-entry${hash ? ' room-entry-invite' : ''}`}>
                     {!hash && <section className="room-entry-intro" aria-labelledby="room-entry-title">
                         <div className="room-entry-record" aria-hidden="true"><span>♫</span></div>
