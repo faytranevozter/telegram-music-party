@@ -6,6 +6,31 @@ import { searchKey } from './search-history';
 import { useBrowserHistory } from './use-browser-history';
 import { SearchTrackRow } from './RoomPanels';
 import { TrackCover } from './TrackCover';
+import { QueueIcon } from './QueueActions';
+
+const requestDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const requestTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+function RequestDetails({ artist, position, requestedAt }: SavedRequest) {
+    const date = new Date(requestedAt);
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const day = date.toDateString() === today.toDateString() ? 'Today'
+        : date.toDateString() === yesterday.toDateString() ? 'Yesterday' : requestDay.format(date);
+    const label = position === 'next' ? 'Requested with Play Next' : 'Requested at the end of the queue';
+
+    return <>
+        {artist && <span className="block">{artist}</span>}
+        <span className="mt-0.5 inline-flex items-center gap-1.5 text-xs">
+            <span title={label}>
+                <QueueIcon next={position === 'next'} />
+                <span className="sr-only">{label}</span>
+            </span>
+            <time dateTime={date.toISOString()} title={date.toLocaleString()}>{day} · {requestTime.format(date)}</time>
+        </span>
+    </>;
+}
 
 export function MyActivityPanel({ videoSearch, onSearchAgain, requestActions }: {
     videoSearch: boolean;
@@ -45,10 +70,7 @@ export function MyActivityPanel({ videoSearch, onSearchAgain, requestActions }: 
                     {!!requests.length && <ul className="list -mx-2" aria-label="Request history">
                         {requests.map((item, index) => <SearchTrackRow key={`${item.requestedAt}:${index}`} title={item.title}
                             cover={<TrackCover videoId={item.videoId} thumbnailUrl={item.thumbnailUrl} />}
-                            detail={<>
-                                {item.artist && `${item.artist} · `}{item.position === 'next' ? 'Play Next' : 'Queue'}{' · '}
-                                <time dateTime={new Date(item.requestedAt).toISOString()}>{new Date(item.requestedAt).toLocaleString()}</time>
-                            </>}
+                            detail={<RequestDetails {...item} />}
                             actions={requestActions(item)} />)}
                     </ul>}
                 </> : <>
@@ -57,11 +79,11 @@ export function MyActivityPanel({ videoSearch, onSearchAgain, requestActions }: 
                         <button type="button" className="btn btn-ghost btn-sm" onClick={browserSearches.clear} disabled={!searches.length}>Clear searches</button>
                     </div>
                     {!searches.length && <p className="text-sm text-base-content/70">No searches in the last 24 hours.</p>}
-                    {!!searches.length && <ul className="divide-y divide-base-300">
+                    {!!searches.length && <ul className="list -mx-2">
                         {searches.map((entry) => {
                             const blocked = entry.type === 'video' && !videoSearch;
                             const action = blocked ? 'Search songs' : 'Search again';
-                            return <li key={searchKey(entry)} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2">
+                            return <li key={searchKey(entry)} className="list-row grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                                 <div className="min-w-0">
                                     <p className="whitespace-pre-wrap break-words font-medium">{entry.query}</p>
                                     <p className="text-xs text-base-content/70">{blocked ? 'Video search is disabled in this room.' : entry.type === 'video' ? 'Videos' : 'Songs'}</p>

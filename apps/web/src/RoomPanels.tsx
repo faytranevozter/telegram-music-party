@@ -70,13 +70,16 @@ export function NowPlayingPanel({ cover, artworkSource, status = 'Now playing', 
 export function SearchTrackRow({ cover, title, detail, actions }: {
     cover: ReactNode;
     title: string;
-    detail: ReactNode;
-    actions: ReactNode;
+    detail?: ReactNode;
+    actions?: ReactNode;
 }) {
-    return <li className="list-row grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-        {cover}
-        <div className="min-w-0"><p className="break-words font-semibold">{title}</p><p className="break-words text-sm text-base-content/70">{detail}</p></div>
-        <div className="col-span-2 flex flex-row flex-wrap items-center gap-2 sm:col-span-1 sm:justify-end">{actions}</div>
+    return <li className={`list-row grid-cols-[auto_minmax(0,1fr)] items-start gap-3 ${actions ? 'sm:grid-cols-[auto_minmax(0,1fr)_auto]' : ''}`}>
+        <div className="self-start">{cover}</div>
+        <div className="min-w-0">
+            <p className="break-words font-semibold [text-box:trim-start_cap_alphabetic]">{title}</p>
+            {detail && <div className="break-words text-sm text-base-content/70">{detail}</div>}
+        </div>
+        {actions && <div className="col-span-2 row-start-2 flex flex-row flex-wrap items-center gap-2 sm:col-span-1 sm:row-start-1 sm:justify-end">{actions}</div>}
     </li>;
 }
 
@@ -100,10 +103,12 @@ type QueueDisplayTrack = { key: string; title: string; detail?: string; requeste
 
 export function QueueTrackList({ tracks, label, markNext = false }: { tracks: readonly QueueDisplayTrack[]; label: string; markNext?: boolean }) {
     return <ol className="list -mx-2" aria-label={label}>
-        {tracks.map(({ key, title, detail, requesterLabel, videoId }, index) => <li className="list-row grid-cols-[auto_minmax(0,1fr)] items-center gap-3" key={key}>
-            <TrackCover videoId={videoId} />
-            <div className="min-w-0"><p className="break-words font-semibold">{title}</p>{detail && <p className="break-words text-sm text-base-content/70">{detail}</p>}{requesterLabel && <p className="break-words text-sm text-base-content/70">Requested by {requesterLabel}</p>}{markNext && index === 0 && <span className="badge badge-primary badge-soft badge-sm mt-1">Next to play</span>}</div>
-        </li>)}
+        {tracks.map(({ key, title, detail, requesterLabel, videoId }, index) => <SearchTrackRow key={key} title={title} cover={<TrackCover videoId={videoId} />}
+            detail={<>
+                {detail && <p>{detail}</p>}
+                {requesterLabel && <p>Requested by {requesterLabel}</p>}
+                {markNext && index === 0 && <span className="badge badge-primary badge-soft badge-sm mt-1">Next to play</span>}
+            </>} />)}
     </ol>;
 }
 

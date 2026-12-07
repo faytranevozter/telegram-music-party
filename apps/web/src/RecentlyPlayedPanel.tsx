@@ -4,6 +4,7 @@ import { QueueButton } from './QueueActions';
 import { useRecentlyPlayed } from './use-recently-played';
 import { HistoryDisclosure } from './HistoryDisclosure';
 import { TrackCover } from './TrackCover';
+import { SearchTrackRow } from './RoomPanels';
 
 const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'always' });
 
@@ -46,24 +47,19 @@ export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refres
             {!!items.length && <>
                 {inMix && <p className="text-sm">Queueing is unavailable while the host’s player is in a Mix.</p>}
                 {!state.playerOnline && <p className="text-sm">New requests will wait for the host’s player.</p>}
-                <ul id={list} className="divide-y divide-base-300">
+                <ul id={list} className="list -mx-2">
                     {(expanded ? items : items.slice(0, 3)).map((item) => {
                         const queued = state.queue.some(({ videoId }) => videoId === item.videoId);
                         const current = state.playerOnline && state.nowPlaying?.videoId === item.videoId;
                         const minutes = Math.floor((serverNow - Date.parse(item.startedAt)) / 60_000);
                         const ago = minutes < 1 ? 'Just now' : minutes < 60 ? relativeTime.format(-minutes, 'minute') : relativeTime.format(-Math.floor(minutes / 60), 'hour');
                         const disabledLabel = current ? 'Currently playing' : pending === item.videoId ? 'Queueing…' : undefined;
-                        return <li key={item.playbackId} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-                            <TrackCover videoId={item.videoId} />
-                            <div className="min-w-0">
-                                <div className="break-words font-medium">{item.title}</div>
-                                <div className="flex flex-wrap items-baseline gap-x-3 text-xs text-base-content/70">
-                                    {item.artist && <span>{item.artist}</span>}
-                                    <time dateTime={item.startedAt} title={new Date(item.startedAt).toLocaleString()} aria-label={new Date(item.startedAt).toLocaleString()}>{ago}</time>
-                                </div>
-                            </div>
-                            <div className="col-start-2 sm:col-start-3">
-                                <QueueButton title={item.title} queued={queued} busy={busy || !!pending || !!inMix} replay disabledLabel={disabledLabel} onAdd={() => {
+                        return <SearchTrackRow key={item.playbackId} title={item.title} cover={<TrackCover videoId={item.videoId} />}
+                            detail={<>
+                                {item.artist && <p>{item.artist}</p>}
+                                <time className="block text-xs" dateTime={item.startedAt} title={new Date(item.startedAt).toLocaleString()} aria-label={new Date(item.startedAt).toLocaleString()}>{ago}</time>
+                            </>}
+                            actions={<QueueButton title={item.title} queued={queued} busy={busy || !!pending || !!inMix} replay disabledLabel={disabledLabel} onAdd={() => {
                                     void act(async () => {
                                         setPending(item.videoId);
                                         try {
@@ -78,9 +74,7 @@ export function RecentlyPlayedPanel({ api, token, state, live, busy, act, refres
                                             setPending(undefined);
                                         }
                                     }, 'Could not confirm the request. Check Up Next before trying again.');
-                                }} />
-                            </div>
-                        </li>;
+                            }} />} />;
                     })}
                 </ul>
             </>}
