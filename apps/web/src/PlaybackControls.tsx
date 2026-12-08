@@ -17,7 +17,8 @@ const iconPaths = {
     'volume-up': 'M6 12h12M12 6v12',
     refresh: 'M20 7v5h-5m5 0a8 8 0 1 0-2 5',
     lyrics: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5h10M7 13h7',
-    vote: 'm7 10-4 4v6h18v-6l-4-4M3 14h18m-12-4 2 2 5-5M7 4h10v6',
+    vote: 'M13 3v9l6.5-4.5zM22 3v9M4 11H2v6h2m0-6h6.5a1.5 1.5 0 0 1 1.5 1.2l1 4.4a1.2 1.2 0 0 1-1.2 1.4H8l.6 2.4a1.5 1.5 0 0 1-1.5 1.8L4 17z',
+    check: 'm5 12 4 4L19 6',
 };
 
 function PlayerIcon({ name, className = 'size-5' }: { name: keyof typeof iconPaths; className?: string }) {
@@ -58,7 +59,7 @@ export function PlayerBar({ paused, muted = false, volume, onControl, disabledCo
         <div className="flex flex-wrap items-center gap-2">
             <button type="button" className={`${playbackButton} ${disabledButton} disabled:text-neutral-content/70 enabled:hover:bg-neutral-content/25`} disabled={unavailable('radio')} onClick={() => onControl('radio')}><PlayerIcon name="radio" /> Start radio</button>
             {skipVote && <button type="button" className={`${subtleButton} ${disabledButton}`} disabled={disabled || skipVote.hasVoted} onClick={skipVote.onVote}>
-                <PlayerIcon name="vote" /> {skipVote.hasVoted ? 'Vote recorded' : 'Vote to skip'}
+                <PlayerIcon name={skipVote.hasVoted ? 'check' : 'vote'} /> {skipVote.hasVoted ? 'Vote recorded' : 'Vote to skip'}
             </button>}
         </div>
         <button type="button" className={subtleButton} aria-expanded={showMore} aria-controls={moreId} onClick={() => setShowMore((open) => !open)}>{showMore ? 'Less' : 'More'}</button>
