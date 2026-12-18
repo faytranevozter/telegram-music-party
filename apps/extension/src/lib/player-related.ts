@@ -2,7 +2,7 @@ type Row = Record<string, unknown>;
 const row = (value: unknown): Row => value && typeof value === "object" ? value as Row : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 
-type RelatedSong = { videoId: string; title: string; artist: string };
+type RelatedSong = { videoId: string; title: string; artist: string; musicVideoType: "MUSIC_VIDEO_TYPE_ATV" | "MUSIC_VIDEO_TYPE_OMV" };
 type RelatedResult = { status: "ok"; tracks: RelatedSong[] } | { status: "unavailable" };
 
 export function parseRelatedSongs(value: unknown, sourceVideoId: string): RelatedSong[] | null {
@@ -27,7 +27,7 @@ export function parseRelatedSongs(value: unknown, sourceVideoId: string): Relate
             const name = title.map((run) => run.text).join("").trim();
             if (!name) continue;
             seen.add(id);
-            songs.push({ videoId: id, title: name, artist: artist?.map((run) => run.text).join("").trim() ?? "" });
+            songs.push({ videoId: id, title: name, artist: artist?.map((run) => run.text).join("").trim() ?? "", musicVideoType });
             if (songs.length === 5) return songs;
         }
     }

@@ -148,8 +148,7 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
         requestTrack(position, async () => ({ song, search: selectionSearch }));
     }
     async function addRelated(track: RelatedTrack, reload: () => void) {
-        if (busy || inMix) return false;
-        let added = false;
+        if (busy || inMix) return;
         await act(async () => {
             try {
                 await api.queue(token, track.selectionId, 'end');
@@ -157,11 +156,9 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                 if (cause instanceof ApiError && cause.status === 'selection-not-found') reload();
                 throw cause;
             }
-            added = true;
             onRequested(track, 'end');
             return 'Added to the shared queue.';
         }, 'Could not add this track. Try again.');
-        return added;
     }
     function requestAgain(item: SavedRequest, position: SavedRequest['position']) {
         const { videoId } = item;

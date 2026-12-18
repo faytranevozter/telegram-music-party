@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import Keyv from 'keyv';
 import { YTMusicService } from 'src/platform/yt-music.service';
 import type { Song } from 'src/types/cache.type';
-import type { PlayerRelatedResult } from 'src/types/player-related';
+import type { PlayerRelatedResult, RelatedTrack } from 'src/types/player-related';
 import {
     AnalyticsService,
     RECENT_PLAY_WINDOW_SECONDS,
@@ -153,7 +153,11 @@ export class WebRoomService {
                 videoId: track.videoId, title: track.title, artistName: track.artist || null,
                 channelName: null, durationSeconds: null, thumbnailUrl: null,
             };
-            await this.cache.set(this.selectionKey(roomId, actor, selectionId), { sourceTrackId: source.trackId, song }, 300_000);
+            await this.cache.set(
+                this.selectionKey(roomId, actor, selectionId),
+                { sourceTrackId: source.trackId, song, musicVideoType: track.musicVideoType },
+                300_000,
+            );
             return { ...track, selectionId };
         }));
         if (this.player.relatedTrack(roomId)?.trackId !== source.trackId)
@@ -212,7 +216,11 @@ export class WebRoomService {
         position: 'end' | 'next',
         reauthorize?: () => Promise<unknown>,
     ) {
-        const selection = await this.cache.get<Song | { sourceTrackId: string; song: Song }>(
+        const selection = await this.cache.get<Song | {
+            sourceTrackId: string;
+            song: Song;
+            musicVideoType?: RelatedTrack['musicVideoType'];
+        }>(
             this.selectionKey(roomId, actor, selectionId),
         );
         if (!selection)
@@ -228,7 +236,11 @@ export class WebRoomService {
         return this.enqueue(room, actor, selection.song, position, async () => {
             await reauthorize?.();
             assertCurrent();
-            return this.requestPolicy(await this.room(roomId), actor);
+            const latest = await this.room(roomId);
+            // A cached selection without its media type cannot be verified as a song.
+            if (selection.musicVideoType !== 'MUSIC_VIDEO_TYPE_ATV' && !latest.Feature?.allowVideoSearch)
+                throw new ForbiddenException({ status: 'video-disabled' });
+            return this.requestPolicy(latest, actor);
         }, assertCurrent);
     }
 

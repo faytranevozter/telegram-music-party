@@ -2,7 +2,7 @@ export type Control = 'play' | 'pause' | 'next' | 'previous' | 'radio' | 'refres
 export type Track = { title: string; videoId: string; requesterLabel?: string };
 export type RequesterDisplay = 'hidden' | 'anonymous' | 'name';
 export type AutoplayPreviewResult = { status: 'ok'; tracks: (Track & { artist: string; durationSeconds?: number })[] } | { status: 'offline' | 'unavailable' | 'timeout' };
-export type RelatedTrack = Track & { artist: string; selectionId: string };
+export type RelatedTrack = Track & { artist: string; selectionId: string; musicVideoType: 'MUSIC_VIDEO_TYPE_ATV' | 'MUSIC_VIDEO_TYPE_OMV' };
 export type RelatedResult = { status: 'ok'; videoId: string; trackId: string; tracks: RelatedTrack[] } | { status: 'offline' | 'unavailable' | 'timeout' };
 export type PlaybackClock = {
     revision: number;

@@ -6,11 +6,11 @@ import { ApiError, createWebApi } from './api';
 import { Room } from './Room';
 import { browserRequests, browserSearches } from './browser-activity';
 
-const room = vi.hoisted(() => ({ videoSearch: true, playNext: true, revoke: () => {}, trackId: '' }));
+const room = vi.hoisted(() => ({ videoSearch: true, playNext: true, revoke: () => {}, trackId: '', queue: [] as { videoId: string; title: string }[] }));
 vi.mock('./use-room', () => ({ useRoom: (_api: unknown, _token: string, revoke: () => void) => {
     room.revoke = revoke;
     return { clock: room.trackId ? { track: { videoId: 'current', trackId: room.trackId } } : undefined, state: {
-        name: 'Party', role: 'guest', playerOnline: true, queue: [], recentlyPlayedRevision: 0,
+        name: 'Party', role: 'guest', playerOnline: true, queue: room.queue, recentlyPlayedRevision: 0,
         nowPlaying: room.trackId ? { title: 'Current', videoId: 'current', artist: 'Host artist' } : null,
         capabilities: { controls: [], playNext: room.playNext, playNextRemaining: null, videoSearch: room.videoSearch },
     }, live: true, refresh: vi.fn() };
@@ -60,6 +60,7 @@ beforeEach(() => {
     room.videoSearch = true;
     room.playNext = true;
     room.trackId = '';
+    room.queue = [];
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -78,20 +79,27 @@ it('loads Related on demand, keeps the selected tab when added and clears it whe
     room.trackId = 'first';
     const { api, render } = fixture();
     api.related.mockResolvedValueOnce({ status: 'ok', trackId: 'first', videoId: 'current', tracks: [
-        { title: 'Related song', artist: 'Related artist', videoId: 'suggestion', selectionId: 'related-selection' },
+        { title: 'Related song', artist: 'Related artist', videoId: 'suggestion', selectionId: 'related-selection', musicVideoType: 'MUSIC_VIDEO_TYPE_ATV' },
     ] });
     await render();
     expect(api.related).not.toHaveBeenCalled();
     await click('Related');
     await click('Add Related song to queue');
     expect(api.queue).toHaveBeenCalledWith('token', 'related-selection', 'end');
-    expect(container.querySelector('[aria-label="Related song added"]')).not.toBeNull();
+    room.queue = [{ videoId: 'suggestion', title: 'Related song' }];
+    await render();
+    expect(container.querySelector('[aria-label="Related song is queued"]')).not.toBeNull();
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Related');
+
+    room.queue = [];
+    await render();
+    expect(container.querySelector('[aria-label="Add Related song to queue"]:enabled')).not.toBeNull();
     expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Related');
 
     room.trackId = 'next';
     api.related.mockResolvedValueOnce({ status: 'ok', trackId: 'first', videoId: 'current', tracks: [] });
     await render();
-    expect(container.querySelector('[aria-label="Related song added"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Related song is queued"]')).toBeNull();
     expect(container.textContent).toContain('Couldn’t read related songs');
 });
 

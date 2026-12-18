@@ -254,8 +254,8 @@ describe('PlaybackGateway room admission', () => {
         muted: false,
     };
 
-    async function admitPlayer() {
-        const socket = Object.assign(makeSocket(), {
+    async function admitPlayer(id?: string) {
+        const socket = Object.assign(makeSocket(id), {
             connected: true,
             rooms: new Set(['room']),
         });
@@ -379,6 +379,38 @@ describe('PlaybackGateway room admission', () => {
             expect(published).toHaveBeenCalledTimes(3);
             expect(changed).not.toHaveBeenCalled();
             expect(notifier.sendPlaybackNotification).not.toHaveBeenCalled();
+        } finally {
+            ENV.WEB_ROOMS = webRooms;
+        }
+    });
+
+    it.each(['same-video replay', 'player replacement'])('discards Related after %s during a player read', async (change) => {
+        const webRooms = ENV.WEB_ROOMS;
+        ENV.WEB_ROOMS = { enabled: true, origin: 'https://example.test', secret: Buffer.alloc(32) };
+        try {
+            const player = await admitPlayer();
+            let active = player;
+            service.getRoomDevice.mockResolvedValue({ name: 'Chrome' });
+            const clock = { videoId: playing.videoId, generation: 1, positionMs: 1000, durationMs: 90000, rate: 1, advancing: true };
+            gateway.onPlaybackClock(player as never, { roomId: 'room', clock });
+            const source = gateway.relatedTrack('room')!;
+            const emitWithAck = jest.fn(async () => {
+                if (change === 'player replacement') {
+                    await gateway.handleDisconnect(player as never);
+                    active = await admitPlayer('replacement');
+                }
+                gateway.onPlaybackClock(active as never, {
+                    roomId: 'room', clock: { ...clock, generation: active === player ? 2 : 1 },
+                });
+                return [{ status: 'ok', tracks: [] }];
+            });
+            const to = jest.fn(() => ({ timeout: () => ({ emitWithAck }) }));
+            gateway.wss = { in: () => ({ fetchSockets: async () => [active] }), to } as unknown as Server;
+            await expect(gateway.getPlayerRelated('room', source)).resolves.toEqual({ status: 'unavailable' });
+            expect(to).toHaveBeenCalledWith(player.id);
+            expect(emitWithAck).toHaveBeenCalledWith('get-player-related', playing.videoId);
+            expect(gateway.relatedTrack('room')).toMatchObject({ playerId: active.id, videoId: source.videoId });
+            expect(gateway.relatedTrack('room')?.trackId).not.toBe(source.trackId);
         } finally {
             ENV.WEB_ROOMS = webRooms;
         }

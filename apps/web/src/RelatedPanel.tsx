@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, type RelatedResult, type RelatedTrack, type Track, type WebApi } from './api';
 import { SearchTrackRow } from './RoomPanels';
 import { TrackCover } from './TrackCover';
+import { QueueButton } from './QueueActions';
 
 export function RelatedPanel({ api, token, active, online, trackId, queue, busy, onRevoked, onAdd }: {
     api: WebApi;
@@ -12,11 +13,11 @@ export function RelatedPanel({ api, token, active, online, trackId, queue, busy,
     queue: Track[];
     busy: boolean;
     onRevoked: () => void;
-    onAdd: (track: RelatedTrack, reload: () => void) => Promise<boolean>;
+    onAdd: (track: RelatedTrack, reload: () => void) => Promise<void>;
 }) {
     const [result, setResult] = useState<RelatedResult>();
     const [attempt, setAttempt] = useState(0);
-    const [added, setAdded] = useState<string[]>([]);
+    const [pending, setPending] = useState(false);
     const reload = () => { setResult(undefined); setAttempt((value) => value + 1); };
 
     useEffect(() => {
@@ -44,15 +45,13 @@ export function RelatedPanel({ api, token, active, online, trackId, queue, busy,
 
     return <ul className="list -mx-2" aria-label="Related songs">
         {result.tracks.map((track) => {
-            const queued = added.includes(track.videoId) || queue.some(({ videoId }) => videoId === track.videoId);
+            const queued = queue.some(({ videoId }) => videoId === track.videoId);
             return <SearchTrackRow key={track.videoId} title={track.title} cover={<TrackCover videoId={track.videoId} />}
-                detail={track.artist} actions={<button type="button" className={`btn btn-soft btn-sm ${queued ? 'btn-success' : 'btn-primary'}`}
-                    disabled={queued || busy} aria-label={queued ? `${track.title} added` : `Add ${track.title} to queue`}
-                    onClick={() => void onAdd(track, reload).then((success) => {
-                        if (success) setAdded((ids) => [...ids, track.videoId]);
-                    })}>
-                    {queued ? 'Added' : 'Add to queue'}
-                </button>} />;
+                detail={track.artist} actions={<QueueButton title={track.title} queued={queued} busy={busy || pending}
+                    onAdd={() => {
+                        setPending(true);
+                        void onAdd(track, reload).finally(() => setPending(false));
+                    }} />} />;
         })}
     </ul>;
 }
