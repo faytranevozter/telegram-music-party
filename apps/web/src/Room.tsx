@@ -30,6 +30,7 @@ function watchDesktop(onChange: () => void) {
     return () => media?.removeEventListener('change', onChange);
 }
 const isDesktop = () => window.matchMedia?.(desktopQuery).matches ?? false;
+const showAutoplayKey = 'ytparty-show-autoplay';
 
 export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; token: string; onLeave: () => void; onRevoked: () => void}) {
     const closingRoom = useRef(false);
@@ -63,12 +64,20 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
     const [confirmLeave, setConfirmLeave] = useState(false);
     const [leaving, setLeaving] = useState(false);
     const [panel, setPanel] = useState<'search' | 'queue'>('search');
-    const [showAutoplay, setShowAutoplay] = useState(false);
+    const [showAutoplay, setShowAutoplay] = useState(() => {
+        try { return window.localStorage.getItem(showAutoplayKey) === 'true'; }
+        catch { return false; }
+    });
     const desktop = useSyncExternalStore(watchDesktop, isDesktop, () => false);
     const searchHeading = useRef<HTMLHeadingElement>(null);
     const mounted = useRef(true);
     const inMix = state?.playerOnline && state.playerState?.mix === true;
     useEffect(() => { mounted.current = true; return () => { mounted.current = false; pending.current?.abort(); pendingSelection.current?.abort(); }; }, []);
+    function changeShowAutoplay(checked: boolean) {
+        setShowAutoplay(checked);
+        try { window.localStorage.setItem(showAutoplayKey, String(checked)); }
+        catch { /* The toggle still works when storage is unavailable. */ }
+    }
     function resetSearch() {
         pending.current?.abort();
         setSearching(false);
@@ -299,7 +308,7 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                         related={(active) => <RelatedPanel key={`${token}:${state.playerOnline}:${trackClock?.track?.trackId ?? ''}`} api={api} token={token}
                             active={active && (desktop || panel === 'queue')} online={state.playerOnline} trackId={trackClock?.track?.trackId}
                             queue={state.queue} busy={busy || !!inMix} onRevoked={onRevoked} onAdd={addRelated} />}
-                        autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => setShowAutoplay(event.target.checked)} /> Show autoplay</label>}
+                        autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => changeShowAutoplay(event.target.checked)} /> Show autoplay</label>}
                         autoplayPreview={showAutoplay && (desktop || panel === 'queue') && <AutoplayPreview api={api} token={token} online={state.playerOnline} onRevoked={onRevoked} />} />
                     {state.recentlyPlayedRevision !== undefined && <RecentlyPlayedPanel key={token} api={api} token={token} state={state} live={live} busy={busy} act={act} refreshRoom={refresh} onRevoked={onRevoked} onRequested={onRequested} />}
                 </div>
