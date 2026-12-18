@@ -215,7 +215,7 @@ export function upcomingVideoIds(
     return ids;
 }
 
-function getStore(): QueueStore | undefined {
+export function getStore(): QueueStore | undefined {
     const queue = document.querySelector("#queue") as (Element & {
         queue?: { store?: { store?: QueueStore } };
     }) | null;

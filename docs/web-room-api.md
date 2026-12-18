@@ -48,6 +48,7 @@ only the configured origin. HTTP tools without an Origin header can use the API.
 | `POST /rooms/telegram-host` | `{code}` → Telegram host session; expired, used, or unauthorized links return `401` |
 | `GET /room` | Room name, role, queue, current track, player availability and capabilities |
 | `GET /room/autoplay` | Read-only preview of up to five upcoming non-requested player tracks; `{status: 'ok', tracks: [{videoId, title, artist}]}` or `{status: 'offline' \| 'unavailable' \| 'timeout'}`. Hosts and guests can read it; 20 reads per actor per minute. |
+| `GET /room/related` | Up to five songs from the host player’s current Related tab; `{status: 'ok', videoId, trackId, tracks: [{videoId, title, artist, selectionId}]}` or `{status: 'offline' \| 'unavailable' \| 'timeout'}`. Hosts and guests can read it; 20 reads per actor per minute. Submit a returned selection to `POST /room/requests` with `position: 'end'`. Selections expire after five minutes and stop working when the source track changes. |
 | `GET /room/setup` | Host-only extension room ID and current guest invite code |
 | `GET /room/recently-played` | `{asOf, windowSeconds, items: [{playbackId, videoId, title, artist, startedAt}]}`; up to ten qualified plays from the last 24 hours. |
 | `POST /room/recently-played/requests` | `{playbackId}` → `{status: 'added'}`; append the exact track using normal room request limits. |

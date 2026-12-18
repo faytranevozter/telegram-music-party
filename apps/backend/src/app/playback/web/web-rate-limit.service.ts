@@ -15,6 +15,7 @@ export class WebRateLimitService {
             | 'search'
             | 'mutation'
             | 'autoplay'
+            | 'related'
             | 'lyrics'
             | 'recently-played',
         subject: string,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
-import { ApiError, explain, type Control, type Selection, type WebApi } from './api';
+import { ApiError, explain, type Control, type RelatedTrack, type Selection, type WebApi } from './api';
 import { OwnerSetup } from './OwnerSetup';
 import { RoomSettings } from './RoomSettings';
 import { useRoom } from './use-room';
@@ -12,6 +12,7 @@ import { RoomFlash, RoomHeader, type FlashMessage } from './RoomChrome';
 import { findSelection, queueSelection, type SelectionSearch } from './queue-selection';
 import { QueueActions } from './QueueActions';
 import { AutoplayPreview } from './AutoplayPreview';
+import { RelatedPanel } from './RelatedPanel';
 import { LyricsPanel } from './LyricsPanel';
 import { PlaybackProgress } from './PlaybackProgress';
 import { RecentlyPlayedPanel } from './RecentlyPlayedPanel';
@@ -145,6 +146,22 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
     function addTrack(song: Selection, position: SavedRequest['position']) {
         if (!selectionSearch) return;
         requestTrack(position, async () => ({ song, search: selectionSearch }));
+    }
+    async function addRelated(track: RelatedTrack, reload: () => void) {
+        if (busy || inMix) return false;
+        let added = false;
+        await act(async () => {
+            try {
+                await api.queue(token, track.selectionId, 'end');
+            } catch (cause) {
+                if (cause instanceof ApiError && cause.status === 'selection-not-found') reload();
+                throw cause;
+            }
+            added = true;
+            onRequested(track, 'end');
+            return 'Added to the shared queue.';
+        }, 'Could not add this track. Try again.');
+        return added;
     }
     function requestAgain(item: SavedRequest, position: SavedRequest['position']) {
         const { videoId } = item;
@@ -282,6 +299,9 @@ export function Room({ api, token, onLeave, onRevoked: revoke }: {api: WebApi; t
                 </div>
                 <div className={`gap-4 ${panel === 'queue' ? 'grid' : 'hidden md:grid'}`}>
                     <UpNextPanel hiddenOnMobile={false} tracks={state.queue.map((track, index) => ({ key: `${track.videoId}:${index}`, videoId: track.videoId, ...queueTrackDisplay(track.title), requesterLabel: track.requesterLabel }))}
+                        related={(active) => <RelatedPanel key={`${token}:${state.playerOnline}:${trackClock?.track?.trackId ?? ''}`} api={api} token={token}
+                            active={active && (desktop || panel === 'queue')} online={state.playerOnline} trackId={trackClock?.track?.trackId}
+                            queue={state.queue} busy={busy || !!inMix} onRevoked={onRevoked} onAdd={addRelated} />}
                         autoplayToggle={<label className="flex w-fit items-center gap-2 text-sm"><input className="toggle toggle-sm" type="checkbox" checked={showAutoplay} onChange={(event) => setShowAutoplay(event.target.checked)} /> Show autoplay</label>}
                         autoplayPreview={showAutoplay && (desktop || panel === 'queue') && <AutoplayPreview api={api} token={token} online={state.playerOnline} onRevoked={onRevoked} />} />
                     {state.recentlyPlayedRevision !== undefined && <RecentlyPlayedPanel key={token} api={api} token={token} state={state} live={live} busy={busy} act={act} refreshRoom={refresh} onRevoked={onRevoked} onRequested={onRequested} />}

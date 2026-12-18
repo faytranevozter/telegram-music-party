@@ -38,6 +38,7 @@ export type RequestSongInput = {
     actor: Actor;
     loadSong: () => Promise<Song | null | undefined>;
     webGuestQuota?: { limit: number; periodMinutes: number };
+    beforeQueue?: () => void;
     refreshPolicy?: () => Promise<
         Pick<RequestSongInput, 'room' | 'webGuestQuota'>
     >;
@@ -159,6 +160,7 @@ export class QueueRequestService {
         }
 
         try {
+            input.beforeQueue?.();
             const requesterName = snapshotRequesterName(actor.displayName);
             if (playNext) {
                 await this.playbackService.addPlayNext(

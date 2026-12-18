@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import Keyv from 'keyv';
 import { YTMusicService } from 'src/platform/yt-music.service';
 import type { Song } from 'src/types/cache.type';
+import type { PlayerRelatedResult } from 'src/types/player-related';
 import {
     AnalyticsService,
     RECENT_PLAY_WINDOW_SECONDS,
@@ -36,6 +37,7 @@ type AutoplayPreview =
 
 @Injectable()
 export class WebRoomService {
+    private readonly relatedReads = new Map<string, Promise<PlayerRelatedResult>>();
     private readonly autoplayReads = new Map<
         string,
         Promise<AutoplayPreview>
@@ -131,6 +133,34 @@ export class WebRoomService {
         return `web-selection:${roomId}:${actor.userRef}:${selectionId}`;
     }
 
+    async related(roomId: string, actor: Actor) {
+        if (!(await this.player.playerOnline(roomId))) return { status: 'offline' } as const;
+        const source = this.player.relatedTrack(roomId);
+        if (!source) return { status: 'unavailable' } as const;
+
+        const key = `${roomId}:${source.trackId}`;
+        let read = this.relatedReads.get(key);
+        if (!read) {
+            read = this.player.getPlayerRelated(roomId, source).finally(() => this.relatedReads.delete(key));
+            this.relatedReads.set(key, read);
+        }
+        const result = await read;
+        if (result.status !== 'ok') return result;
+
+        const tracks = await Promise.all(result.tracks.map(async (track) => {
+            const selectionId = randomUUID();
+            const song: Song = {
+                videoId: track.videoId, title: track.title, artistName: track.artist || null,
+                channelName: null, durationSeconds: null, thumbnailUrl: null,
+            };
+            await this.cache.set(this.selectionKey(roomId, actor, selectionId), { sourceTrackId: source.trackId, song }, 300_000);
+            return { ...track, selectionId };
+        }));
+        if (this.player.relatedTrack(roomId)?.trackId !== source.trackId)
+            return { status: 'unavailable' } as const;
+        return { status: 'ok', videoId: source.videoId, trackId: source.trackId, tracks } as const;
+    }
+
     async search(
         roomId: string,
         actor: Actor,
@@ -180,13 +210,26 @@ export class WebRoomService {
         actor: Actor,
         selectionId: string,
         position: 'end' | 'next',
+        reauthorize?: () => Promise<unknown>,
     ) {
-        const song = await this.cache.get<Song>(
+        const selection = await this.cache.get<Song | { sourceTrackId: string; song: Song }>(
             this.selectionKey(roomId, actor, selectionId),
         );
-        if (!song)
+        if (!selection)
             throw new NotFoundException({ status: 'selection-not-found' });
-        return this.enqueue(await this.room(roomId), actor, song, position);
+        const room = await this.room(roomId);
+        if (!('sourceTrackId' in selection)) return this.enqueue(room, actor, selection, position);
+        if (position !== 'end') throw new ForbiddenException({ status: 'play-next-disabled' });
+
+        const assertCurrent = () => {
+            if (this.player.relatedTrack(roomId)?.trackId !== selection.sourceTrackId)
+                throw new ConflictException({ status: 'related-track-changed' });
+        };
+        return this.enqueue(room, actor, selection.song, position, async () => {
+            await reauthorize?.();
+            assertCurrent();
+            return this.requestPolicy(await this.room(roomId), actor);
+        }, assertCurrent);
     }
 
     private async recentPlays(roomId: string, asOf: Date) {
@@ -303,6 +346,7 @@ export class WebRoomService {
         song: Song,
         position: 'end' | 'next',
         refreshPolicy?: () => ReturnType<WebRoomService['requestPolicy']>,
+        beforeQueue?: () => void,
     ) {
         const policy = refreshPolicy
             ? { room }
@@ -310,6 +354,7 @@ export class WebRoomService {
         const result = await this.queue.request({
             ...policy,
             ...(refreshPolicy ? { refreshPolicy } : {}),
+            ...(beforeQueue ? { beforeQueue } : {}),
             actor,
             videoId: song.videoId,
             position,

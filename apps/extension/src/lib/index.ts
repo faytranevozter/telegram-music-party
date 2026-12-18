@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { io } from "socket.io-client";
 import {
+    getStore as getPlayerStore,
     queueInsertIndex,
     queueInsertableContent,
     readAutoplayEnabled,
@@ -8,6 +9,7 @@ import {
     upcomingVideoIds,
     waitForQueueItem,
 } from "./player-queue";
+import { readPlayerRelated } from "./player-related";
 import { DEFAULT_PARTY_URL, getConfig } from "../constants/config";
 import {
     applyContinueWatchingSetting,
@@ -340,6 +342,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     const socket = io(partyURL);
     socket.on("get-player-queue", (ack: (snapshot: unknown) => void) => {
         if (typeof ack === "function") ack(readPlayerQueue());
+    });
+    socket.on("get-player-related", async (videoId: unknown, ack: (snapshot: unknown) => void) => {
+        if (typeof ack !== "function" || typeof videoId !== "string" || !/^[\w-]{11}$/.test(videoId)) return;
+        ack(await readPlayerRelated(
+            videoId,
+            () => getPlayerStore()?.getState(),
+            (endpoint) => getAppInstance().networkManager.fetch("browse", endpoint),
+        ));
     });
     setBridgeSession({
         socket,

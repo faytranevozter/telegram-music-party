@@ -6,11 +6,12 @@ import { ApiError, createWebApi } from './api';
 import { Room } from './Room';
 import { browserRequests, browserSearches } from './browser-activity';
 
-const room = vi.hoisted(() => ({ videoSearch: true, playNext: true, revoke: () => {} }));
+const room = vi.hoisted(() => ({ videoSearch: true, playNext: true, revoke: () => {}, trackId: '' }));
 vi.mock('./use-room', () => ({ useRoom: (_api: unknown, _token: string, revoke: () => void) => {
     room.revoke = revoke;
-    return { state: {
+    return { clock: room.trackId ? { track: { videoId: 'current', trackId: room.trackId } } : undefined, state: {
         name: 'Party', role: 'guest', playerOnline: true, queue: [], recentlyPlayedRevision: 0,
+        nowPlaying: room.trackId ? { title: 'Current', videoId: 'current', artist: 'Host artist' } : null,
         capabilities: { controls: [], playNext: room.playNext, playNextRemaining: null, videoSearch: room.videoSearch },
     }, live: true, refresh: vi.fn() };
 } }));
@@ -27,6 +28,7 @@ function fixture() {
         ...createWebApi(origin),
         search: vi.fn().mockResolvedValue([]),
         queue: vi.fn().mockResolvedValue({ status: 'added' }),
+        related: vi.fn(),
         queueRecentPlay: vi.fn().mockResolvedValue({ status: 'added' }),
         recentlyPlayed: vi.fn().mockResolvedValue({ asOf: time, windowSeconds: 86400, items: [{ playbackId: 'play', videoId: 'other', title: 'Past track', artist: null, startedAt: time }] }),
     };
@@ -57,6 +59,7 @@ beforeEach(() => {
     browserSearches.clear();
     room.videoSearch = true;
     room.playNext = true;
+    room.trackId = '';
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -68,6 +71,28 @@ afterEach(async () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+});
+
+it('loads Related on demand, keeps the selected tab when added and clears it when playback changes', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    room.trackId = 'first';
+    const { api, render } = fixture();
+    api.related.mockResolvedValueOnce({ status: 'ok', trackId: 'first', videoId: 'current', tracks: [
+        { title: 'Related song', artist: 'Related artist', videoId: 'suggestion', selectionId: 'related-selection' },
+    ] });
+    await render();
+    expect(api.related).not.toHaveBeenCalled();
+    await click('Related');
+    await click('Add Related song to queue');
+    expect(api.queue).toHaveBeenCalledWith('token', 'related-selection', 'end');
+    expect(container.querySelector('[aria-label="Related song added"]')).not.toBeNull();
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('Related');
+
+    room.trackId = 'next';
+    api.related.mockResolvedValueOnce({ status: 'ok', trackId: 'first', videoId: 'current', tracks: [] });
+    await render();
+    expect(container.querySelector('[aria-label="Related song added"]')).toBeNull();
+    expect(container.textContent).toContain('Couldn’t read related songs');
 });
 
 it('records only successful Queue, Play Next and Requeue actions locally', async () => {

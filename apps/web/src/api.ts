@@ -2,6 +2,8 @@ export type Control = 'play' | 'pause' | 'next' | 'previous' | 'radio' | 'refres
 export type Track = { title: string; videoId: string; requesterLabel?: string };
 export type RequesterDisplay = 'hidden' | 'anonymous' | 'name';
 export type AutoplayPreviewResult = { status: 'ok'; tracks: (Track & { artist: string; durationSeconds?: number })[] } | { status: 'offline' | 'unavailable' | 'timeout' };
+export type RelatedTrack = Track & { artist: string; selectionId: string };
+export type RelatedResult = { status: 'ok'; videoId: string; trackId: string; tracks: RelatedTrack[] } | { status: 'offline' | 'unavailable' | 'timeout' };
 export type PlaybackClock = {
     revision: number;
     sentAt: number;
@@ -62,6 +64,7 @@ export function createWebApi(origin: string, transport: typeof fetch = fetch) {
         openTelegramHost: (code: string) => request<Admission>('rooms/telegram-host', undefined, { code }),
         state: (token: string, signal?: AbortSignal) => request<RoomState>('room', token, undefined, signal),
         autoplay: (token: string, signal?: AbortSignal) => request<AutoplayPreviewResult>('room/autoplay', token, undefined, signal),
+        related: (token: string, signal?: AbortSignal) => request<RelatedResult>('room/related', token, undefined, signal),
         recentlyPlayed: (token: string, signal?: AbortSignal) => request<RecentlyPlayed>('room/recently-played', token, undefined, signal),
         queueRecentPlay: (token: string, playbackId: string) => request<{status: 'added'}>('room/recently-played/requests', token, { playbackId }),
         lyrics: (token: string, signal?: AbortSignal) => request<LyricsResult>('room/lyrics', token, undefined, signal),
@@ -83,6 +86,7 @@ export function explain(error: unknown, fallback = 'Could not reach the party se
     if (!(error instanceof ApiError)) return fallback;
     const messages: Record<string, string> = {
         'selection-not-found': 'Could not refresh this track. Try adding it again.',
+        'related-track-changed': 'The current song changed. Try the new Related list.',
         'track-unavailable': 'This track is no longer in the search results.',
         'recent-play-not-found': 'This play is no longer in Recently Played.',
         'track-currently-playing': 'This track is playing now. Try again once it ends.',

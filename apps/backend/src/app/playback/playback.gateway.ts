@@ -21,6 +21,7 @@ import {
     validatePlayerState,
 } from 'src/types/playback.type';
 import { validatePlaybackReport } from 'src/types/analytics.type';
+import { type PlayerRelatedResult, validatePlayerRelated } from 'src/types/player-related';
 import { AnalyticsService } from 'src/app/analytics/analytics.service';
 import { from, map } from 'rxjs';
 import { requesterLabel } from './core/requester-display';
@@ -101,6 +102,36 @@ export class PlaybackGateway implements OnGatewayDisconnect {
             if (active.length !== 1 || active[0].id !== playerId)
                 return { status: 'offline' };
             return validatePlayerQueue(responses[0]);
+        } catch {
+            return { status: 'timeout' };
+        }
+    }
+
+    relatedTrack(roomId: string) {
+        const player = this.playerStates.get(roomId);
+        const clock = this.playbackClocks.get(roomId)?.update;
+        const track = clock?.track;
+        if (!player || !track || player.snapshot?.state === 'standby') return;
+        if (player.snapshot?.videoId && player.snapshot.videoId !== track.videoId) return;
+        return { ...track, playerId: player.socketId };
+    }
+
+    async getPlayerRelated(
+        roomId: string,
+        source: NonNullable<ReturnType<PlaybackGateway['relatedTrack']>>,
+    ): Promise<PlayerRelatedResult> {
+        if (!(await this.playerOnline(roomId))) return { status: 'offline' };
+        if (this.relatedTrack(roomId)?.trackId !== source.trackId)
+            return { status: 'unavailable' };
+        try {
+            const responses = (await this.wss
+                .to(source.playerId)
+                .timeout(5000)
+                .emitWithAck('get-player-related', source.videoId)) as unknown[];
+            if (!(await this.playerOnline(roomId))) return { status: 'offline' };
+            if (this.relatedTrack(roomId)?.trackId !== source.trackId)
+                return { status: 'unavailable' };
+            return validatePlayerRelated(responses[0]);
         } catch {
             return { status: 'timeout' };
         }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { sampleArtworkGradient } from './artwork-gradient';
 import { TrackCover } from './TrackCover';
 
@@ -122,13 +122,17 @@ function SkipVoteProgress({ count, required }: { count: number; required: number
     </div>;
 }
 
-export function UpNextPanel({ tracks, hiddenOnMobile, autoplayToggle, autoplayPreview, children }: {
+export function UpNextPanel({ tracks, hiddenOnMobile, autoplayToggle, autoplayPreview, related, children }: {
     tracks: readonly QueueDisplayTrack[];
     hiddenOnMobile: boolean;
     autoplayToggle?: ReactNode;
     autoplayPreview?: ReactNode;
+    related?: (active: boolean) => ReactNode;
     children?: ReactNode;
 }) {
+    const id = useId();
+    const [tab, setTab] = useState<'queue' | 'related'>('queue');
+    const showingRelated = !!related && tab === 'related';
     return <section className={`card border border-base-300 bg-base-100 ${hiddenOnMobile ? 'hidden md:flex' : ''}`} aria-label="Up next">
         <div className="card-body gap-4 p-4 sm:p-6">
             <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -138,9 +142,26 @@ export function UpNextPanel({ tracks, hiddenOnMobile, autoplayToggle, autoplayPr
                 </div>
                 <span className="badge badge-outline">{tracks.length} {tracks.length === 1 ? 'song' : 'songs'}</span>
             </header>
-            {autoplayToggle}
-            {tracks.length ? <QueueTrackList tracks={tracks} label="Playback order" markNext /> : <p className="text-sm text-base-content/70">No songs queued. Add one from search.</p>}
-            {autoplayPreview}
+            {related && <div className="tabs tabs-box" role="tablist" aria-label="Up next views">
+                {(['queue', 'related'] as const).map((name) => <button key={name} type="button" role="tab"
+                    id={`${id}-${name}`} aria-controls={`${id}-${name}-panel`} aria-selected={tab === name}
+                    tabIndex={tab === name ? 0 : -1} className={`tab ${tab === name ? 'tab-active' : ''}`}
+                    onClick={() => setTab(name)} onKeyDown={(event) => {
+                        const next = event.key === 'Home' ? 'queue' : event.key === 'End' ? 'related'
+                            : ['ArrowLeft', 'ArrowRight'].includes(event.key) ? name === 'queue' ? 'related' : 'queue' : null;
+                        if (!next) return;
+                        event.preventDefault();
+                        setTab(next);
+                        document.getElementById(`${id}-${next}`)?.focus();
+                    }}>{name === 'queue' ? 'Queue' : 'Related'}</button>)}
+            </div>}
+            <div className={showingRelated ? 'hidden' : 'grid gap-4'} role={related ? 'tabpanel' : undefined}
+                id={`${id}-queue-panel`} aria-labelledby={related ? `${id}-queue` : undefined}>
+                {autoplayToggle}
+                {tracks.length ? <QueueTrackList tracks={tracks} label="Playback order" markNext /> : <p className="text-sm text-base-content/70">No songs queued. Add one from search.</p>}
+                {!showingRelated && autoplayPreview}
+            </div>
+            {related && <div id={`${id}-related-panel`} aria-labelledby={`${id}-related`} role="tabpanel" hidden={!showingRelated}>{related(showingRelated)}</div>}
             {children && <div className="card-actions flex-col items-start gap-3 border-t border-base-300 pt-4">{children}</div>}
         </div>
     </section>;

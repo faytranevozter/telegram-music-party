@@ -164,6 +164,16 @@ export class WebRoomController {
         );
     }
 
+    @Get('room/related')
+    @Header('Cache-Control', 'no-store')
+    async related(@Headers('authorization') header: string | undefined) {
+        const { room, actor } = await this.authenticate(header);
+        await this.limits.require('related', actor.userRef, 20);
+        const related = await this.rooms.related(room.id, actor);
+        await this.authenticate(header);
+        return related;
+    }
+
     @Get('room/lyrics')
     @Header('Cache-Control', 'no-store')
     async lyrics(@Headers('authorization') header: string | undefined) {
@@ -248,7 +258,9 @@ export class WebRoomController {
             !/^[0-9a-f-]{36}$/.test(selectionId)
         )
             throw new NotFoundException('Selection not found');
-        return this.rooms.request(room.id, actor, selectionId, position);
+        return this.rooms.request(room.id, actor, selectionId, position, () =>
+            this.authenticate(header),
+        );
     }
 
     @Post('room/votes/next')
